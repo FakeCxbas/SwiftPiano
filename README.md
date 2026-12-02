@@ -15,7 +15,20 @@ Proyecto nativo en GDScript. Incluye muestras de Salamander Grand Piano; no requ
 ni una conexión de red para tocar. La versión anterior se conserva en
 `legacy_python/`, excluida del importador de Godot mediante `.gdignore`.
 
-## Ejecutar
+## Descargar (Windows)
+
+- **Descarga directa (Windows 10/11 64-bit):** [SwiftPiano-Windows-x64.zip](https://github.com/FakeCxbas/SwiftPiano/releases/latest/download/SwiftPiano-Windows-x64.zip)
+- **Todas las versiones y sumas SHA-256:** [GitHub Releases](https://github.com/FakeCxbas/SwiftPiano/releases/latest)
+
+Instalación portable (sin instalador ni dependencias externas):
+
+1. Descarga y descomprime `SwiftPiano-Windows-x64.zip`.
+2. Ejecuta `SwiftPiano.exe`.
+3. En equipos sin soporte Vulkan, ejecuta `SwiftPiano-Compatibilidad.bat` (modo OpenGL Compatibility).
+
+> Nota: al tratarse de un ejecutable independiente sin firma comercial, Windows SmartScreen puede mostrar una advertencia inicial; selecciona **Más información** y **Ejecutar de todas formas**.
+
+## Ejecutar desde el código fuente
 
 ```sh
 git clone https://github.com/FakeCxbas/SwiftPiano.git
