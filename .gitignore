@@ -21,6 +21,7 @@ HANDOFF*.md
 # Large media & Recordings
 "Musicas de muestra"/
 recordings/
+assets/private_library/
 *.mp4
 *.mov
 *.mkv

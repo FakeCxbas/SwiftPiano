@@ -39,13 +39,10 @@ func _run() -> void:
 	quit(1 if failures > 0 else 0)
 
 func _test_real_sheet_voicing() -> void:
-	var file: FileAccess = FileAccess.open("res://assets/library/beloved_idyll.txt", FileAccess.READ)
-	check(file != null, "Beloved Idyll sheet opens for analysis")
-	if file == null:
-		return
-	var steps: Array[Dictionary] = SheetParser.parse(file.get_as_text(), true)
+	var fixture_sheet: String = "[ts] [Yo] [YoD] [Yo] [ts] [Yo] [YoD] [Yo] [Yo] [^V] [qEy]"
+	var steps: Array[Dictionary] = SheetParser.parse(fixture_sheet, true)
 	Concert.voice_steps(steps)
-	check(steps.size() > 8, "Beloved Idyll parses into enough steps for regression analysis")
+	check(steps.size() > 8, "Concert waltz fixture parses into enough steps for regression analysis")
 	if steps.size() <= 8:
 		return
 	var vels: Dictionary = steps[0]["voiced_velocities"]
@@ -170,11 +167,18 @@ func _test_audio_separation_and_capture() -> void:
 	await process_frame
 
 func _test_howls_headroom_regression() -> void:
-	var file: FileAccess = FileAccess.open("res://assets/library/howls_moving_castle_alice_piano.txt", FileAccess.READ)
-	check(file != null, "Howl's Moving Castle sheet opens for headroom regression")
+	var file: FileAccess = FileAccess.open("res://assets/library/youtube_songs.json", FileAccess.READ)
+	check(file != null, "Public YouTube library opens for Howl's Moving Castle headroom regression")
 	if file == null:
 		return
-	var steps: Array[Dictionary] = SheetParser.parse(file.get_as_text(), true)
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	var howl_sheet: String = ""
+	if parsed is Dictionary:
+		for entry: Variant in (parsed as Dictionary).get("songs", []):
+			if entry is Dictionary and str((entry as Dictionary).get("id", "")) == "yt-howls-tiktok":
+				howl_sheet = str((entry as Dictionary).get("sheet", ""))
+				break
+	var steps: Array[Dictionary] = SheetParser.parse(howl_sheet, true)
 	check(steps.size() >= 24, "Howl's Moving Castle supplies a representative sustain phrase")
 	if steps.size() < 24:
 		return
@@ -327,15 +331,15 @@ func _test_main_integration() -> void:
 	var songs: Array = library.get("songs")
 	var song_index: int = -1
 	for i: int in range(songs.size()):
-		if str(songs[i].get("id", "")) == "beloved-idyll":
+		if str(songs[i].get("id", "")) == "yt-howls-tiktok":
 			song_index = i
 			break
-	check(song_index >= 0, "Beloved Idyll exists in app library")
+	check(song_index >= 0, "Public Howl's Moving Castle (TikTok Cover) exists in app library")
 	if song_index >= 0:
 		app.call("_load_song", song_index)
 		var app_steps: Array = app.get("steps")
 		var app_voicing: Array = app.get("step_voicing")
-		check(not app_steps.is_empty() and app_voicing.size() == app_steps.size() and app_voicing[0].has("voiced_velocities") and app_voicing[0].has("voice_roles") and not app_steps[0].has("voiced_velocities"), "Loading Beloved Idyll populates parallel step_voicing without mutating raw steps")
+		check(not app_steps.is_empty() and app_voicing.size() == app_steps.size() and app_voicing[0].has("voiced_velocities") and app_voicing[0].has("voice_roles") and not app_steps[0].has("voiced_velocities"), "Loading public song populates parallel step_voicing without mutating raw steps")
 		var baseline_voicing: Array = (app.get("step_voicing") as Array).duplicate(true)
 		app.call("set_transposition", -24)
 		var transposed_voicing: Array = app.get("step_voicing")
@@ -569,48 +573,35 @@ func _test_bass_damping() -> void:
 
 
 func _test_campanella_melody_and_sample_consistency() -> void:
-	var json_file: FileAccess = FileAccess.open("res://assets/library/letras.json", FileAccess.READ)
-	check(json_file != null, "letras.json opens for Campanella regression check")
-	if json_file == null:
-		return
-	var parsed: Variant = JSON.parse_string(json_file.get_as_text())
-	check(parsed is Dictionary and (parsed as Dictionary).has("songs"), "letras.json parses song array")
-	if not (parsed is Dictionary):
-		return
-	var sheets_by_id: Dictionary = {}
-	for entry: Variant in (parsed as Dictionary).get("songs", []):
-		if entry is Dictionary:
-			var d: Dictionary = entry
-			sheets_by_id[str(d.get("id", ""))] = str(d.get("sheet", ""))
-	check(sheets_by_id.has("letras-033") and sheets_by_id.has("letras-034"), "Campanella sheets exist in letras.json")
-	if sheets_by_id.has("letras-033"):
-		var camp_steps: Array[Dictionary] = SheetParser.parse(str(sheets_by_id["letras-033"]), true)
-		Concert.voice_steps(camp_steps)
-		var melody_kept_lead: bool = true
-		for idx: int in [27, 29, 35, 37, 55, 57]:
-			var st: Dictionary = camp_steps[idx]
-			var top_note: int = int((st["notes"] as Array).max())
-			var roles: Dictionary = st["voice_roles"]
-			var vels: Dictionary = st["voiced_velocities"]
-			if roles.get(top_note, "") != Concert.ROLE_LEAD or int(vels.get(top_note, 0)) < 104:
-				melody_kept_lead = false
-		check(melody_kept_lead, "La Campanella alternating melody notes beneath Z bell pedal keep lead role >= 104")
-		var z_step: Dictionary = camp_steps[28]
-		check(z_step["voice_roles"].get(87, "") == Concert.ROLE_LEAD and int(z_step["voiced_velocities"].get(87, 127)) <= 104, "Repeated bell pedal Z stays lead with leggiero velocity <= 104")
-	if sheets_by_id.has("letras-034"):
-		var god_steps: Array[Dictionary] = SheetParser.parse(str(sheets_by_id["letras-034"]), true)
-		Concert.voice_steps(god_steps)
-		var run_kept_lead: bool = true
-		for idx: int in [37, 39, 41, 43, 45, 47, 49, 51, 53, 55, 57, 59, 94, 95, 134, 135]:
-			var st: Dictionary = god_steps[idx]
-			var top_note: int = int((st["notes"] as Array).max())
-			var roles: Dictionary = st["voice_roles"]
-			var vels: Dictionary = st["voiced_velocities"]
-			if roles.get(top_note, "") != Concert.ROLE_LEAD or int(vels.get(top_note, 0)) < 104:
-				run_kept_lead = false
-		check(run_kept_lead, "Campanella descending octaves, pickup L, and tonic [wEYD] preserve lead >= 104")
-		var sl_roles: Dictionary = god_steps[37]["voice_roles"]
-		check(sl_roles.get(73, "") != Concert.ROLE_BASS, "High right-hand octave [SL] keeps C#5 thumb out of bass role")
+	var bell_fixture: String = "D Z S Z a Z p Z O Z D Z S Z a Z"
+	var camp_steps: Array[Dictionary] = SheetParser.parse(bell_fixture, true)
+	Concert.voice_steps(camp_steps)
+	var melody_kept_lead: bool = true
+	for idx: int in [0, 2, 4, 6, 8, 10, 12, 14]:
+		var st: Dictionary = camp_steps[idx]
+		var top_note: int = int((st["notes"] as Array).max())
+		var roles: Dictionary = st["voice_roles"]
+		var vels: Dictionary = st["voiced_velocities"]
+		if roles.get(top_note, "") != Concert.ROLE_LEAD or int(vels.get(top_note, 0)) < 104:
+			melody_kept_lead = false
+	check(melody_kept_lead, "Alternating melody notes beneath Z bell pedal keep lead role >= 104")
+	var z_step: Dictionary = camp_steps[1]
+	check(z_step["voice_roles"].get(87, "") == Concert.ROLE_LEAD and int(z_step["voiced_velocities"].get(87, 127)) <= 104, "Repeated bell pedal Z stays lead with leggiero velocity <= 104")
+
+	var octaves_fixture: String = "[SL] Z [ak] Z [Pj] Z [OH] Z [IG] Z [uf] Z L [wEYD]"
+	var god_steps: Array[Dictionary] = SheetParser.parse(octaves_fixture, true)
+	Concert.voice_steps(god_steps)
+	var run_kept_lead: bool = true
+	for idx: int in [0, 2, 4, 6, 8, 10, 12, 13]:
+		var st: Dictionary = god_steps[idx]
+		var top_note: int = int((st["notes"] as Array).max())
+		var roles: Dictionary = st["voice_roles"]
+		var vels: Dictionary = st["voiced_velocities"]
+		if roles.get(top_note, "") != Concert.ROLE_LEAD or int(vels.get(top_note, 0)) < 104:
+			run_kept_lead = false
+	check(run_kept_lead, "Descending octaves, pickup L, and tonic [wEYD] preserve lead >= 104")
+	var sl_roles: Dictionary = god_steps[0]["voice_roles"]
+	check(sl_roles.get(73, "") != Concert.ROLE_BASS, "High right-hand octave [SL] keeps C#5 thumb out of bass role")
 	var cap_engine: Node = AudioEngine.new()
 	root.add_child(cap_engine)
 	await process_frame
