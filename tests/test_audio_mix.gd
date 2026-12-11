@@ -15,10 +15,17 @@ func run() -> void:
 	if "--clarity-baseline" in OS.get_cmdline_user_args():
 		AudioServer.get_bus_effect(AudioServer.get_bus_index("PianoReverb"), 1).pre_gain_db = 3.8
 	if reference:
-		var compressor = AudioServer.get_bus_effect(AudioServer.get_bus_index("GrandPiano"), 0)
-		compressor.threshold = -10.0
-		compressor.ratio = 2.0
-		compressor.gain = 0.0
+		var piano_bus: int = AudioServer.get_bus_index("GrandPiano")
+		var compressor: AudioEffectCompressor = null
+		for effect_index: int in range(AudioServer.get_bus_effect_count(piano_bus)):
+			var effect: AudioEffect = AudioServer.get_bus_effect(piano_bus, effect_index)
+			if effect is AudioEffectCompressor:
+				compressor = effect as AudioEffectCompressor
+				break
+		if compressor != null:
+			compressor.threshold = -10.0
+			compressor.ratio = 2.0
+			compressor.gain = 0.0
 	print("PROFILE: ", "previous" if reference else "presence")
 	var capture = AudioEffectCapture.new()
 	capture.buffer_length = 4.0

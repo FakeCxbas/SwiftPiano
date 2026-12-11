@@ -24,6 +24,7 @@ func _run() -> void:
 	await _test_audio_engine()
 	_test_real_sheet_voicing()
 	await _test_audio_separation_and_capture()
+	await _test_howls_headroom_regression()
 	await _test_campanella_melody_and_sample_consistency()
 	await _test_main_integration()
 	_test_role_buses()
@@ -89,6 +90,10 @@ func _test_real_sheet_voicing() -> void:
 		check(inner_audible, "Every upper [qEy] accompaniment note is inner within 78..94")
 
 func _test_audio_separation_and_capture() -> void:
+	# Keep the capture deterministic: earlier routing tests intentionally leave
+	# held voices active, which must not become part of this level measurement.
+	if engine != null:
+		engine.stop_all()
 	var local_engine: Node = AudioEngine.new()
 	root.add_child(local_engine)
 	await process_frame
@@ -158,6 +163,69 @@ func _test_audio_separation_and_capture() -> void:
 	check(rms.size() == 3 and captured_sep_db >= 2.5 and captured_sep_db <= 6.5, "Captured lead vs inner RMS stays balanced within 2.5..6.5 dB")
 	check(chord_crest_db >= 6.0, "Two-hand 5-note climax chord preserves >= 6 dB crest factor without saturation")
 	check(clipped_counts.size() == 3 and clipped_counts[0] == 0 and clipped_counts[1] == 0 and clipped_counts[2] == 0, "Lead, inner, and climax Master captures have zero clipped frames")
+	local_engine.stop_all()
+	await create_timer(0.15).timeout
+	AudioServer.remove_bus_effect(master_index, capture_index)
+	local_engine.queue_free()
+	await process_frame
+
+func _test_howls_headroom_regression() -> void:
+	var file: FileAccess = FileAccess.open("res://assets/library/howls_moving_castle_alice_piano.txt", FileAccess.READ)
+	check(file != null, "Howl's Moving Castle sheet opens for headroom regression")
+	if file == null:
+		return
+	var steps: Array[Dictionary] = SheetParser.parse(file.get_as_text(), true)
+	check(steps.size() >= 24, "Howl's Moving Castle supplies a representative sustain phrase")
+	if steps.size() < 24:
+		return
+	Concert.voice_steps(steps)
+	var local_engine: Node = AudioEngine.new()
+	root.add_child(local_engine)
+	await process_frame
+	local_engine.set_sustain(true)
+	var master_index: int = AudioServer.get_bus_index("Master")
+	var capture: AudioEffectCapture = AudioEffectCapture.new()
+	capture.buffer_length = 4.0
+	var capture_index: int = AudioServer.get_bus_effect_count(master_index)
+	AudioServer.add_bus_effect(master_index, capture)
+	for volume_percent: int in [48, 100]:
+		local_engine.stop_all()
+		await create_timer(0.15).timeout
+		capture.clear_buffer()
+		# UI volume slider 0..100 maps to audio.set_volume(slider * 2).
+		local_engine.set_volume(volume_percent * 2)
+		var token: int = 8000 + volume_percent * 100
+		for step_index: int in range(24):
+			var st: Dictionary = steps[step_index]
+			var notes: Array = st.get("notes", [])
+			var vels: Dictionary = st.get("voiced_velocities", {})
+			var roles: Dictionary = st.get("voice_roles", {})
+			var tr_val: Variant = st.get("transposition", 0)
+			var tr: int = 0 if tr_val == null else int(tr_val)
+			for note: Variant in notes:
+				var raw_n: int = int(note)
+				var pitch: int = raw_n + tr
+				if pitch >= 21 and pitch <= 108:
+					local_engine.note_on(token, pitch, int(vels.get(raw_n, 108)), str(roles.get(raw_n, "")), 108)
+					local_engine.note_off(token)
+					token += 1
+			await create_timer(0.08).timeout
+		await create_timer(0.45).timeout
+		var frames: PackedVector2Array = capture.get_buffer(capture.get_frames_available())
+		var peak: float = 0.0
+		var energy: float = 0.0
+		var clipped: int = 0
+		for frame: Vector2 in frames:
+			peak = maxf(peak, maxf(absf(frame.x), absf(frame.y)))
+			energy += frame.length_squared()
+			if absf(frame.x) >= 1.0 or absf(frame.y) >= 1.0:
+				clipped += 1
+		var rms: float = sqrt(energy / maxf(1.0, float(frames.size() * 2)))
+		var crest_db: float = linear_to_db(peak / maxf(rms, 0.000001))
+		check(not frames.is_empty() and clipped == 0, "Howl's %d%% playback has zero clipped frames" % volume_percent)
+		check(crest_db >= (11.0 if volume_percent == 48 else 10.0), "Howl's %d%% playback preserves acoustic crest factor" % volume_percent)
+		if volume_percent == 48:
+			check(peak < db_to_linear(-1.1), "Howl's 48%% playback stays cleanly below the Master -1.0 dB limiter ceiling")
 	local_engine.stop_all()
 	await create_timer(0.15).timeout
 	AudioServer.remove_bus_effect(master_index, capture_index)

@@ -16,9 +16,9 @@ const INNER_SUSTAIN_RELEASE: float = 2.35
 const NO_SUSTAIN_RELEASE = 0.12
 const MAX_RELEASED_TAILS = 14
 const MAX_RELEASED_BASS_TAILS = 3
-const LIM_PRE_GAIN_DB = 6.5
-const LIM_CEILING_DB = -0.3
-const LIM_THRESHOLD_DB = -2.5
+## Calibrated before the GrandPiano dynamics chain.  This removes the former
+## post-compression makeup gain while retaining enough level for quiet passages.
+const GRAND_PIANO_HEADROOM_PAD_DB: float = -10.5
 const REFERENCES = [36, 60, 84]
 
 ## Measured raw linear peak amplitudes of Salamander C5 Ogg samples for 95% peak normalization.
@@ -38,7 +38,7 @@ const INSTRUMENT_SAMPLE_NORMS: Dictionary = {
 	"grand_piano": {
 		21: 2.12, 24: 2.32, 27: 2.02, 30: 2.17, 33: 2.43, 36: 2.76, 39: 2.11, 42: 2.28,
 		45: 2.53, 48: 2.02, 51: 2.09, 54: 3.30, 57: 3.75, 60: 2.16, 63: 2.14, 66: 2.63,
-		69: 3.13, 72: 6.10, 75: 4.60, 78: 2.86, 81: 3.72, 84: 3.25, 87: 2.96, 90: 4.24,
+		69: 3.13, 72: 3.30, 75: 3.65, 78: 2.86, 81: 3.72, 84: 3.25, 87: 2.96, 90: 4.24,
 		93: 5.11, 96: 3.95, 99: 7.20, 102: 4.53, 105: 6.64, 108: 6.44
 	},
 	"steinway_grand": {
@@ -200,9 +200,9 @@ var bank: Dictionary = {}
 var instrument_banks: Dictionary = {}
 var current_reverb_preset: String = "studio"
 var reverb_effect: AudioEffectReverb = null
-var master_eq: AudioEffectEQ = null
+var master_eq: AudioEffectEQ10 = null
 var master_compressor: AudioEffectCompressor = null
-var master_limiter: AudioEffectLimiter = null
+var master_limiter: AudioEffectHardLimiter = null
 var record_effect: AudioEffectRecord = null
 var is_recording: bool = false
 var last_recording_path: String = ""
@@ -299,12 +299,12 @@ func _apply_instrument_reverb(id: String) -> void:
 			reverb_effect.dry = 1.0
 		"studio":
 			# Intimate, crisp close-mic studio recording (satisfies studio test constraints)
-			reverb_effect.wet = clampf(base_wet * 0.40, 0.006, 0.015)
-			reverb_effect.room_size = clampf(base_room * 0.70, 0.08, 0.14)
+			reverb_effect.wet = clampf(base_wet * 0.65, 0.012, 0.032)
+			reverb_effect.room_size = clampf(base_room * 0.90, 0.12, 0.19)
 			reverb_effect.damping = 0.90
-			reverb_effect.predelay_msec = 6.0
-			reverb_effect.spread = 0.5
-			reverb_effect.hipass = 0.38
+			reverb_effect.predelay_msec = 10.0
+			reverb_effect.spread = 0.75
+			reverb_effect.hipass = 0.35
 			reverb_effect.dry = 1.0
 		"hall":
 			# Spacious, warm concert hall acoustics with immersive natural tail
@@ -330,52 +330,38 @@ func set_reverb_preset(preset: String) -> void:
 	_apply_instrument_reverb(current_instrument)
 
 func _setup_bus() -> void:
-	# 0. Configure Master Bus: EQ (-3.0 dB @ 250/320 Hz, +1.5 dB @ 3200 Hz) -> Soft Compressor -> Limiter
+	# Master is deliberately transparent: musical EQ -> gentle protection -> true-peak safety.
 	var master_idx: int = AudioServer.get_bus_index("Master")
-	if master_idx >= 0 and AudioServer.get_bus_effect_count(master_idx) == 0:
-		master_eq = AudioEffectEQ.new()
-		# Band 2 (250-320 Hz low-mid mud cut: -3.0 dB), Band 4 (3200 Hz hammer attack definition: +1.5 dB)
-		master_eq.set_band_gain_db(2, -3.0)
-		master_eq.set_band_gain_db(4, 1.5)
+	if master_idx >= 0:
+		# AudioEngine owns this chain. Rebuilding it makes legacy layouts converge
+		# without accumulating deprecated limiters, while retaining the recorder.
+		for effect_index: int in range(AudioServer.get_bus_effect_count(master_idx) - 1, -1, -1):
+			var effect: AudioEffect = AudioServer.get_bus_effect(master_idx, effect_index)
+			if effect is AudioEffectRecord:
+				record_effect = effect as AudioEffectRecord
+			AudioServer.remove_bus_effect(master_idx, effect_index)
+		master_eq = AudioEffectEQ10.new()
+		# Godot's 10-band filter bank sums overlapping octave bands by ~+2.0 dB;
+		# shifting the musical curve by -2.0 dB keeps Master EQ at true unity gain.
+		var master_curve: Array[float] = [-2.8, -1.8, -2.5, -3.4, -1.6, -2.0, -2.8, -2.5, -1.2, -1.0]
+		for band: int in range(master_curve.size()):
+			master_eq.set_band_gain_db(band, master_curve[band])
 		AudioServer.add_bus_effect(master_idx, master_eq)
-		
 		master_compressor = AudioEffectCompressor.new()
-		master_compressor.threshold = -9.0
-		master_compressor.ratio = 1.6
-		master_compressor.attack_us = 4000.0
-		master_compressor.release_ms = 180.0
-		master_compressor.gain = 6.5
+		master_compressor.threshold = -6.0
+		master_compressor.ratio = 1.25
+		master_compressor.attack_us = 25000.0
+		master_compressor.release_ms = 260.0
+		master_compressor.gain = 0.0
 		AudioServer.add_bus_effect(master_idx, master_compressor)
-		
-		master_limiter = AudioEffectLimiter.new()
-		master_limiter.set_meta("pre_gain", LIM_PRE_GAIN_DB)
-		master_limiter.set_meta("pre_gain_db", LIM_PRE_GAIN_DB)
-		master_limiter.ceiling_db = LIM_CEILING_DB
-		master_limiter.threshold_db = LIM_THRESHOLD_DB
-		master_limiter.soft_clip_db = 0.0
+		master_limiter = AudioEffectHardLimiter.new()
+		master_limiter.pre_gain_db = 0.0
+		master_limiter.ceiling_db = -1.0
+		master_limiter.release = 0.15
 		AudioServer.add_bus_effect(master_idx, master_limiter)
-		
-		record_effect = AudioEffectRecord.new()
-		AudioServer.add_bus_effect(master_idx, record_effect)
-	elif master_idx >= 0 and AudioServer.get_bus_effect_count(master_idx) >= 3:
-		master_eq = AudioServer.get_bus_effect(master_idx, 0) as AudioEffectEQ
-		master_compressor = AudioServer.get_bus_effect(master_idx, 1) as AudioEffectCompressor
-		master_limiter = AudioServer.get_bus_effect(master_idx, 2) as AudioEffectLimiter
-		for eff_i: int in range(AudioServer.get_bus_effect_count(master_idx)):
-			var eff: AudioEffect = AudioServer.get_bus_effect(master_idx, eff_i)
-			if eff is AudioEffectRecord:
-				record_effect = eff as AudioEffectRecord
-				break
 		if record_effect == null:
 			record_effect = AudioEffectRecord.new()
-			AudioServer.add_bus_effect(master_idx, record_effect)
-
-	if master_compressor != null:
-		master_compressor.threshold = -9.0
-		master_compressor.ratio = 1.6
-		master_compressor.attack_us = 4000.0
-		master_compressor.release_ms = 180.0
-		master_compressor.gain = 6.5
+		AudioServer.add_bus_effect(master_idx, record_effect)
 
 	if AudioServer.get_bus_index("GrandPiano") >= 0:
 		var rev_idx: int = AudioServer.get_bus_index("PianoReverb")
@@ -393,49 +379,50 @@ func _setup_bus() -> void:
 		AudioServer.set_bus_name(rev_index, "PianoReverb")
 		AudioServer.set_bus_send(rev_index, "Master")
 		reverb_effect = AudioEffectReverb.new()
-		reverb_effect.predelay_msec = 6.0
+		reverb_effect.predelay_msec = 10.0
 		reverb_effect.predelay_feedback = 0.0
-		reverb_effect.room_size = 0.14
+		reverb_effect.room_size = 0.16
 		reverb_effect.damping = 0.90
-		reverb_effect.spread = 0.5
-		reverb_effect.hipass = 0.38
+		reverb_effect.spread = 0.75
+		reverb_effect.hipass = 0.35
 		reverb_effect.dry = 1.0
-		reverb_effect.wet = 0.015
+		reverb_effect.wet = 0.018
 		AudioServer.add_bus_effect(rev_index, reverb_effect)
 		AudioServer.set_bus_volume_db(rev_index, 0.0)
 	else:
 		reverb_effect = AudioServer.get_bus_effect(rev_index, 0) as AudioEffectReverb
 
-	# 2. Setup GrandPiano Bus (effects: 0 = Compressor, 1 = Limiter, send -> PianoReverb)
+	# 2. Setup GrandPiano Bus: subsonic cleanup -> calibrated pad -> transparent dynamics.
 	AudioServer.add_bus()
 	var index: int = AudioServer.bus_count - 1
 	AudioServer.set_bus_name(index, "GrandPiano")
 	AudioServer.set_bus_send(index, "PianoReverb")
+	var high_pass: AudioEffectHighPassFilter = AudioEffectHighPassFilter.new()
+	high_pass.cutoff_hz = 28.0
+	high_pass.resonance = 0.5
+	high_pass.db = AudioEffectFilter.FILTER_12DB
+	AudioServer.add_bus_effect(index, high_pass)
+	var pad: AudioEffectAmplify = AudioEffectAmplify.new()
+	pad.volume_db = GRAND_PIANO_HEADROOM_PAD_DB
+	AudioServer.add_bus_effect(index, pad)
 	var compressor: AudioEffectCompressor = AudioEffectCompressor.new()
-	compressor.threshold = -8.0
-	compressor.ratio = 1.5
-	compressor.attack_us = 3500.0
-	compressor.release_ms = 180.0
-	compressor.gain = -6.5
+	compressor.threshold = -6.0
+	compressor.ratio = 1.35
+	compressor.attack_us = 21000.0
+	compressor.release_ms = 240.0
+	compressor.gain = 0.0
 	AudioServer.add_bus_effect(index, compressor)
 	var limiter: AudioEffectHardLimiter = AudioEffectHardLimiter.new()
 	limiter.pre_gain_db = 0.0
 	limiter.ceiling_db = -1.5
-	limiter.release = 0.10
+	limiter.release = 0.12
 	AudioServer.add_bus_effect(index, limiter)
 	_setup_role_buses()
 	_apply_instrument_reverb(current_instrument)
 
 func _setup_role_buses() -> void:
 	var piano_index: int = AudioServer.get_bus_index("GrandPiano")
-	AudioServer.set_bus_volume_db(piano_index, -6.5)
-	var compressor: AudioEffectCompressor = AudioServer.get_bus_effect(piano_index, 0) as AudioEffectCompressor
-	if compressor != null:
-		compressor.threshold = -8.0
-		compressor.ratio = 1.5
-		compressor.attack_us = 3500.0
-		compressor.release_ms = 180.0
-		compressor.gain = -6.5
+	AudioServer.set_bus_volume_db(piano_index, 0.0)
 	for bus_name: String in ["PianoLead", "PianoWarm", "PianoBass"]:
 		var index: int = AudioServer.get_bus_index(bus_name)
 		if index < 0:
@@ -455,7 +442,7 @@ func _setup_role_buses() -> void:
 			if low_pass == null:
 				low_pass = AudioEffectLowPassFilter.new()
 				AudioServer.add_bus_effect(index, low_pass)
-			low_pass.cutoff_hz = 6200.0
+			low_pass.cutoff_hz = 7400.0
 			low_pass.resonance = 0.25
 			low_pass.db = AudioEffectFilter.FILTER_6DB
 		if equalizer == null:
@@ -463,20 +450,27 @@ func _setup_role_buses() -> void:
 			AudioServer.add_bus_effect(index, equalizer)
 		match bus_name:
 			"PianoLead":
+				# 6-band EQ centers: 0=32Hz, 1=100Hz, 2=320Hz, 3=1kHz, 4=3.2kHz, 5=10kHz
+				equalizer.set_band_gain_db(0, 0.0)
 				equalizer.set_band_gain_db(1, 0.0)
-				equalizer.set_band_gain_db(2, -1.0)
-				equalizer.set_band_gain_db(3, 0.8)
-				equalizer.set_band_gain_db(4, 0.3)
+				equalizer.set_band_gain_db(2, -0.5)
+				equalizer.set_band_gain_db(3, 0.5)
+				equalizer.set_band_gain_db(4, 0.0)
+				equalizer.set_band_gain_db(5, 0.6)
 			"PianoWarm":
-				equalizer.set_band_gain_db(1, 0.6)
-				equalizer.set_band_gain_db(2, -1.4)
-				equalizer.set_band_gain_db(3, -0.6)
+				equalizer.set_band_gain_db(0, 0.0)
+				equalizer.set_band_gain_db(1, 0.0)
+				equalizer.set_band_gain_db(2, -0.8)
+				equalizer.set_band_gain_db(3, -0.4)
 				equalizer.set_band_gain_db(4, -0.8)
+				equalizer.set_band_gain_db(5, 0.0)
 			"PianoBass":
-				equalizer.set_band_gain_db(0, 1.0)
-				equalizer.set_band_gain_db(1, 2.2)
-				equalizer.set_band_gain_db(2, -2.2)
-				equalizer.set_band_gain_db(3, 0.4)
+				equalizer.set_band_gain_db(0, 0.0)
+				equalizer.set_band_gain_db(1, 0.6)
+				equalizer.set_band_gain_db(2, -1.2)
+				equalizer.set_band_gain_db(3, 0.3)
+				equalizer.set_band_gain_db(4, -0.4)
+				equalizer.set_band_gain_db(5, 0.0)
 
 func _add_players(count: int) -> void:
 	for i in range(count):
