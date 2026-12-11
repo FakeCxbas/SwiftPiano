@@ -38,6 +38,7 @@ func _init() -> void:
 	songs.append({"id": "the-first-piece-of-my-soul", "title": "The First Piece of My Soul - Hakdo (Piano Solo)", "page": 0, "end_page": 0, "source": "Hakdo / Vals en Do menor", "has_sheet": true, "sheet": _load_sheet_file("res://assets/library/the_first_piece_of_my_soul.txt")})
 	songs.append({"id": "the-lonely-waltz", "title": "The Lonely Waltz - Joshua Kyan Aalampour", "page": 0, "end_page": 0, "source": "Joshua Kyan Aalampour / Vals en Sol menor", "has_sheet": true, "sheet": _load_sheet_file("res://assets/library/the_lonely_waltz.txt")})
 	songs.append({"id": "waltz-for-ophelia", "title": "Waltz for Ophelia - Hakdo", "page": 0, "end_page": 0, "source": "Hakdo / Vals en Sol menor - Do menor", "has_sheet": true, "sheet": _load_sheet_file("res://assets/library/waltz_for_ophelia.txt")})
+	songs.append({"id": "howls-moving-castle-alice-piano", "title": "Howl's Moving Castle (Virtuoso) - alice_piano.07", "page": 0, "end_page": 0, "source": "alice_piano.07 / Merry-Go-Round of Life", "has_sheet": true, "sheet": _load_sheet_file("res://assets/library/howls_moving_castle_alice_piano.txt")})
 
 
 static func source_description(song: Dictionary) -> String:
