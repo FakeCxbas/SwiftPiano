@@ -137,15 +137,40 @@ func _run() -> void:
 	var expected_gain = pow(app.velocity / 127.0, 1.15) * 0.95
 	check(is_equal_approx(app.audio.voices[99000].gain, expected_gain), "Normalized 95% sample gain at default velocity 108")
 	var master_bus = AudioServer.get_bus_index("Master")
-	var master_eq = AudioServer.get_bus_effect(master_bus, 0) as AudioEffectEQ
-	var master_comp = AudioServer.get_bus_effect(master_bus, 1) as AudioEffectCompressor
-	var master_lim = AudioServer.get_bus_effect(master_bus, 2) as AudioEffectLimiter
-	check(master_eq != null and is_equal_approx(master_eq.get_band_gain_db(2), -3.0) and is_equal_approx(master_eq.get_band_gain_db(4), 1.5), "Master EQ cuts -3.0 dB at 250/320 Hz and boosts +1.5 dB at 3200 Hz")
-	check(master_comp != null and is_equal_approx(master_comp.gain, 6.5) and master_lim != null and is_equal_approx(float(master_lim.get_meta("pre_gain", 0.0)), 6.5) and is_equal_approx(master_lim.ceiling_db, -0.3) and is_equal_approx(master_lim.threshold_db, -2.5), "Master Compressor and Limiter (+6.5 dB pre_gain, -0.3 dB ceiling, -2.5 dB threshold)")
+	var master_eq: AudioEffectEQ10 = null
+	var master_comp: AudioEffectCompressor = null
+	var master_lim: AudioEffectHardLimiter = null
+	for effect_index: int in range(AudioServer.get_bus_effect_count(master_bus)):
+		var effect: AudioEffect = AudioServer.get_bus_effect(master_bus, effect_index)
+		if effect is AudioEffectEQ10:
+			master_eq = effect as AudioEffectEQ10
+		elif effect is AudioEffectCompressor:
+			master_comp = effect as AudioEffectCompressor
+		elif effect is AudioEffectHardLimiter:
+			master_lim = effect as AudioEffectHardLimiter
+	check(master_eq != null and is_equal_approx(master_eq.get_band_gain_db(0), -2.8) and is_equal_approx(master_eq.get_band_gain_db(3), -3.4) and is_equal_approx(master_eq.get_band_gain_db(8), -1.2), "Master EQ10 keeps unity-compensated sub, wood, and silk-air curve natural")
+	check(master_comp != null and is_equal_approx(master_comp.threshold, -6.0) and is_equal_approx(master_comp.ratio, 1.25) and is_equal_approx(master_comp.attack_us, 25000.0) and is_equal_approx(master_comp.release_ms, 260.0) and is_equal_approx(master_comp.gain, 0.0) and master_lim != null and is_equal_approx(master_lim.pre_gain_db, 0.0) and is_equal_approx(master_lim.ceiling_db, -1.0) and is_equal_approx(master_lim.release, 0.15), "Master uses transparent protection and a modern hard limiter without makeup gain")
 	check(app.audio.reverb_effect != null and app.audio.reverb_effect.wet <= 0.04 and app.audio.reverb_effect.room_size <= 0.20 and is_equal_approx(app.audio.reverb_effect.damping, 0.90), "Close-Mic Studio Piano dry reverb (wet <= 0.04, room_size <= 0.20, damping = 0.90)")
 	var piano_bus = AudioServer.get_bus_index("GrandPiano")
-	var limiter = AudioServer.get_bus_effect(piano_bus, 1)
-	check(limiter is AudioEffectHardLimiter and limiter.ceiling_db == -1.5 and AudioServer.is_bus_effect_enabled(piano_bus, 1), "Predictive limiter preserves headroom without soft clipping")
+	var high_pass: AudioEffectHighPassFilter = null
+	var pad: AudioEffectAmplify = null
+	var piano_comp: AudioEffectCompressor = null
+	var limiter: AudioEffectHardLimiter = null
+	for effect_index: int in range(AudioServer.get_bus_effect_count(piano_bus)):
+		var effect: AudioEffect = AudioServer.get_bus_effect(piano_bus, effect_index)
+		if effect is AudioEffectHighPassFilter:
+			high_pass = effect as AudioEffectHighPassFilter
+		elif effect is AudioEffectAmplify:
+			pad = effect as AudioEffectAmplify
+		elif effect is AudioEffectCompressor:
+			piano_comp = effect as AudioEffectCompressor
+		elif effect is AudioEffectHardLimiter:
+			limiter = effect as AudioEffectHardLimiter
+	check(high_pass != null and is_equal_approx(high_pass.cutoff_hz, 28.0) and is_equal_approx(high_pass.resonance, 0.5) and pad != null and is_equal_approx(pad.volume_db, -10.5), "GrandPiano cleans subsonics and applies calibrated pre-dynamics headroom")
+	check(piano_comp != null and is_equal_approx(piano_comp.threshold, -6.0) and is_equal_approx(piano_comp.attack_us, 21000.0) and is_equal_approx(piano_comp.gain, 0.0) and limiter != null and is_equal_approx(limiter.pre_gain_db, 0.0) and is_equal_approx(limiter.ceiling_db, -1.5), "GrandPiano preserves hammer transients before clean limiting")
+	var lead_bus = AudioServer.get_bus_index("PianoLead")
+	var lead_eq = AudioServer.get_bus_effect(lead_bus, 0) as AudioEffectEQ if lead_bus >= 0 and AudioServer.get_bus_effect_count(lead_bus) > 0 else null
+	check(lead_eq != null and is_equal_approx(lead_eq.get_band_gain_db(2), -0.5) and is_equal_approx(lead_eq.get_band_gain_db(3), 0.5) and is_equal_approx(lead_eq.get_band_gain_db(4), 0.0) and is_equal_approx(lead_eq.get_band_gain_db(5), 0.6), "PianoLead keeps 3.2 kHz neutral while adding gentle 1 kHz presence and 10 kHz air")
 	app.audio.stop_all()
 	for stream in app.audio.bank.values():
 		check(stream is AudioStreamOggVorbis and stream.get_length() > 2, "Real recorded sample with natural decay")
