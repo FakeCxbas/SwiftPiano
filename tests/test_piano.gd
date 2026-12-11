@@ -349,19 +349,20 @@ func _run() -> void:
 	app._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	app.audio.stop_all()
 	check(app.sources.is_empty(), "Source cleanup")
-	check(app.library.songs.size() == 107, "92 PDF entries and fifteen shared songs")
+	const LibraryScript = preload("res://scripts/music_library.gd")
+	var public_library = LibraryScript.new(false)
+	check(public_library.songs.size() == 22 and public_library.private_count == 0, "Public YouTube catalog contains exactly 22 public songs and zero private songs")
+	check(app.library.public_count == 22 and app.library.songs.size() >= 22, "App library loads all 22 public YouTube songs first")
 	var playable = 0
-	for song in app.library.songs:
+	for song in public_library.songs:
 		var parsed = Parser.parse(song.sheet, true)
+		check(song.has_sheet and not parsed.is_empty(), "Public YouTube sheet parses: " + song.title)
 		if song.has_sheet:
 			playable += 1
-			check(not parsed.is_empty(), "Library sheet parses: " + song.title)
-		else:
-			check(song.title == "Love Story" and parsed.is_empty(), "Title-only entry is not invented")
-	check(playable == 106, "106 playable entries and one title-only entry")
+	check(playable == 22, "All 22 public YouTube entries are playable")
 	check(Parser.parse("[(w]", true)[0].notes.has(Keymap.mapping()["("]), "Library preserves sharp symbol in PDF")
 	check(Parser.parse("Transpose -11\n[ceg]", true)[0].transposition == -11, "PDF transpose directive without colon")
-	check(app.library.search("old doll").size() == 2, "Case-insensitive title search")
+	check(public_library.search("old doll").size() == 2, "Case-insensitive title search matches both public Old Doll versions")
 	app.menu._filter_library("no-such-song-xyz")
 	check(app.menu.song_list.item_count == 0 and app.menu.load_button.disabled, "Empty search handled")
 	app.menu._filter_library("")
@@ -371,7 +372,7 @@ func _run() -> void:
 	app.menu.song_list.item_selected.emit(1)
 	check(not app.menu.load_button.disabled, "Selected playable song enables Load")
 	app.menu.load_button.pressed.emit()
-	check(app.selected_song == "letras-002" and not app.bot_enabled and not app.auto_enabled and app.step_index == 0, "Loading a song keeps playback paused without auto-starting Bot")
+	check(app.selected_song == str(app.library.songs[1].id) and not app.bot_enabled and not app.auto_enabled and app.step_index == 0, "Loading a song keeps playback paused without auto-starting Bot")
 	app.sheet_text_edit.text = "[ceg] t"
 	app._load_song(2)
 	app._load_song(1)
