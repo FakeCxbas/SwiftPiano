@@ -17,8 +17,10 @@ const NO_SUSTAIN_RELEASE = 0.12
 const MAX_RELEASED_TAILS = 14
 const MAX_RELEASED_BASS_TAILS = 3
 ## Calibrated before the GrandPiano dynamics chain.  This removes the former
-## post-compression makeup gain while retaining enough level for quiet passages.
-const GRAND_PIANO_HEADROOM_PAD_DB: float = -10.5
+## post-compression makeup gain while keeping generous headroom for external
+## headphone EQs and 5.1/7.1 virtual surround DSPs.
+const GRAND_PIANO_HEADROOM_PAD_DB: float = -10.0
+const GRAND_PIANO_STEREO_WIDTH: float = 0.45
 const REFERENCES = [36, 60, 84]
 
 ## Measured raw linear peak amplitudes of Salamander C5 Ogg samples for 95% peak normalization.
@@ -303,7 +305,7 @@ func _apply_instrument_reverb(id: String) -> void:
 			reverb_effect.room_size = clampf(base_room * 0.90, 0.12, 0.19)
 			reverb_effect.damping = 0.90
 			reverb_effect.predelay_msec = 10.0
-			reverb_effect.spread = 0.75
+			reverb_effect.spread = 0.45
 			reverb_effect.hipass = 0.35
 			reverb_effect.dry = 1.0
 		"hall":
@@ -342,8 +344,9 @@ func _setup_bus() -> void:
 			AudioServer.remove_bus_effect(master_idx, effect_index)
 		master_eq = AudioEffectEQ10.new()
 		# Godot's 10-band filter bank sums overlapping octave bands by ~+2.0 dB;
-		# shifting the musical curve by -2.0 dB keeps Master EQ at true unity gain.
-		var master_curve: Array[float] = [-2.8, -1.8, -2.5, -3.4, -1.6, -2.0, -2.8, -2.5, -1.2, -1.0]
+		# shifting the musical curve by -2.0 dB keeps Master EQ at true unity gain
+		# while keeping upper-mids and highs smooth for equalized 5.1/7.1 headsets.
+		var master_curve: Array[float] = [-2.8, -1.9, -2.6, -3.4, -1.6, -2.0, -3.0, -2.8, -1.9, -2.0]
 		for band: int in range(master_curve.size()):
 			master_eq.set_band_gain_db(band, master_curve[band])
 		AudioServer.add_bus_effect(master_idx, master_eq)
@@ -356,7 +359,7 @@ func _setup_bus() -> void:
 		AudioServer.add_bus_effect(master_idx, master_compressor)
 		master_limiter = AudioEffectHardLimiter.new()
 		master_limiter.pre_gain_db = 0.0
-		master_limiter.ceiling_db = -1.0
+		master_limiter.ceiling_db = -2.0
 		master_limiter.release = 0.15
 		AudioServer.add_bus_effect(master_idx, master_limiter)
 		if record_effect == null:
@@ -392,7 +395,7 @@ func _setup_bus() -> void:
 	else:
 		reverb_effect = AudioServer.get_bus_effect(rev_index, 0) as AudioEffectReverb
 
-	# 2. Setup GrandPiano Bus: subsonic cleanup -> calibrated pad -> transparent dynamics.
+	# 2. Setup GrandPiano Bus: subsonic cleanup -> stereo stabilization -> pad -> transparent dynamics.
 	AudioServer.add_bus()
 	var index: int = AudioServer.bus_count - 1
 	AudioServer.set_bus_name(index, "GrandPiano")
@@ -402,6 +405,13 @@ func _setup_bus() -> void:
 	high_pass.resonance = 0.5
 	high_pass.db = AudioEffectFilter.FILTER_12DB
 	AudioServer.add_bus_effect(index, high_pass)
+	# Tame excessive L-R side energy and right-channel skew in close-mic treble samples
+	# so 5.1/7.1 virtual surround upmixers stay phase-coherent and free of saturation.
+	var stereo_control: AudioEffectStereoEnhance = AudioEffectStereoEnhance.new()
+	stereo_control.pan_pullout = GRAND_PIANO_STEREO_WIDTH
+	stereo_control.time_pullout_ms = 0.0
+	stereo_control.surround = 0.0
+	AudioServer.add_bus_effect(index, stereo_control)
 	var pad: AudioEffectAmplify = AudioEffectAmplify.new()
 	pad.volume_db = GRAND_PIANO_HEADROOM_PAD_DB
 	AudioServer.add_bus_effect(index, pad)
@@ -414,7 +424,7 @@ func _setup_bus() -> void:
 	AudioServer.add_bus_effect(index, compressor)
 	var limiter: AudioEffectHardLimiter = AudioEffectHardLimiter.new()
 	limiter.pre_gain_db = 0.0
-	limiter.ceiling_db = -1.5
+	limiter.ceiling_db = -2.5
 	limiter.release = 0.12
 	AudioServer.add_bus_effect(index, limiter)
 	_setup_role_buses()
@@ -432,12 +442,15 @@ func _setup_role_buses() -> void:
 		AudioServer.set_bus_send(index, "GrandPiano")
 		var low_pass: AudioEffectLowPassFilter = null
 		var equalizer: AudioEffectEQ = null
+		var panner: AudioEffectPanner = null
 		for eff_i: int in range(AudioServer.get_bus_effect_count(index)):
 			var eff: AudioEffect = AudioServer.get_bus_effect(index, eff_i)
 			if eff is AudioEffectLowPassFilter and low_pass == null:
 				low_pass = eff as AudioEffectLowPassFilter
 			elif eff is AudioEffectEQ and equalizer == null:
 				equalizer = eff as AudioEffectEQ
+			elif eff is AudioEffectPanner and panner == null:
+				panner = eff as AudioEffectPanner
 		if bus_name == "PianoWarm":
 			if low_pass == null:
 				low_pass = AudioEffectLowPassFilter.new()
@@ -448,15 +461,21 @@ func _setup_role_buses() -> void:
 		if equalizer == null:
 			equalizer = AudioEffectEQ.new()
 			AudioServer.add_bus_effect(index, equalizer)
+		if bus_name == "PianoLead":
+			if panner == null:
+				panner = AudioEffectPanner.new()
+				AudioServer.add_bus_effect(index, panner)
+			# Offset right-skewed close-mic treble samples so right ear stays balanced in 5.1/7.1.
+			panner.pan = -0.10
 		match bus_name:
 			"PianoLead":
 				# 6-band EQ centers: 0=32Hz, 1=100Hz, 2=320Hz, 3=1kHz, 4=3.2kHz, 5=10kHz
 				equalizer.set_band_gain_db(0, 0.0)
 				equalizer.set_band_gain_db(1, 0.0)
 				equalizer.set_band_gain_db(2, -0.5)
-				equalizer.set_band_gain_db(3, 0.5)
+				equalizer.set_band_gain_db(3, 0.4)
 				equalizer.set_band_gain_db(4, 0.0)
-				equalizer.set_band_gain_db(5, 0.6)
+				equalizer.set_band_gain_db(5, 0.2)
 			"PianoWarm":
 				equalizer.set_band_gain_db(0, 0.0)
 				equalizer.set_band_gain_db(1, 0.0)

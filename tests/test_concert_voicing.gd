@@ -214,18 +214,33 @@ func _test_howls_headroom_regression() -> void:
 		var frames: PackedVector2Array = capture.get_buffer(capture.get_frames_available())
 		var peak: float = 0.0
 		var energy: float = 0.0
+		var left_energy: float = 0.0
+		var right_energy: float = 0.0
+		var mid_energy: float = 0.0
+		var side_energy: float = 0.0
 		var clipped: int = 0
 		for frame: Vector2 in frames:
 			peak = maxf(peak, maxf(absf(frame.x), absf(frame.y)))
 			energy += frame.length_squared()
+			left_energy += frame.x * frame.x
+			right_energy += frame.y * frame.y
+			var mid_val: float = 0.5 * (frame.x + frame.y)
+			var side_val: float = 0.5 * (frame.x - frame.y)
+			mid_energy += mid_val * mid_val
+			side_energy += side_val * side_val
 			if absf(frame.x) >= 1.0 or absf(frame.y) >= 1.0:
 				clipped += 1
+		var frame_count: float = maxf(1.0, float(frames.size()))
 		var rms: float = sqrt(energy / maxf(1.0, float(frames.size() * 2)))
 		var crest_db: float = linear_to_db(peak / maxf(rms, 0.000001))
+		var lr_diff_db: float = absf(linear_to_db(sqrt(right_energy / frame_count) / maxf(sqrt(left_energy / frame_count), 0.000001)))
+		var side_to_mid_db: float = linear_to_db(sqrt(side_energy / frame_count) / maxf(sqrt(mid_energy / frame_count), 0.000001))
 		check(not frames.is_empty() and clipped == 0, "Howl's %d%% playback has zero clipped frames" % volume_percent)
 		check(crest_db >= (11.0 if volume_percent == 48 else 10.0), "Howl's %d%% playback preserves acoustic crest factor" % volume_percent)
+		check(lr_diff_db <= 2.5, "Howl's %d%% playback keeps L/R stereo balance within 2.5 dB" % volume_percent)
+		check(side_to_mid_db <= -5.0, "Howl's %d%% playback keeps Side-to-Mid <= -5.0 dB for clean 5.1/7.1 upmixing" % volume_percent)
 		if volume_percent == 48:
-			check(peak < db_to_linear(-1.1), "Howl's 48%% playback stays cleanly below the Master -1.0 dB limiter ceiling")
+			check(peak < db_to_linear(-2.5), "Howl's 48%% playback stays cleanly below the -2.0 dBFS Master ceiling")
 	local_engine.stop_all()
 	await create_timer(0.15).timeout
 	AudioServer.remove_bus_effect(master_index, capture_index)
