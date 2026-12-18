@@ -117,7 +117,7 @@ const INSTRUMENTS = {
 		"icon": "⚡",
 		"dir": "res://assets/instruments/electric_grand/",
 		"release": 0.10,
-		"gain": 0.95,
+		"gain": 0.80,
 		"norm_gain": 6.4,
 		"desc": "Yamaha CP-80 Ochentas",
 		"reverb_wet": 0.02,
@@ -129,7 +129,7 @@ const INSTRUMENTS = {
 		"icon": "🎷",
 		"dir": "res://assets/instruments/electric_piano/",
 		"release": 0.10,
-		"gain": 0.95,
+		"gain": 0.72,
 		"norm_gain": 7.5,
 		"desc": "Vintage Mark I Rhodes",
 		"reverb_wet": 0.02,
@@ -141,7 +141,7 @@ const INSTRUMENTS = {
 		"icon": "💎",
 		"dir": "res://assets/instruments/fm_piano/",
 		"release": 0.10,
-		"gain": 0.92,
+		"gain": 0.78,
 		"norm_gain": 8.2,
 		"desc": "Yamaha DX7 Cristalino",
 		"reverb_wet": 0.02,
@@ -153,7 +153,7 @@ const INSTRUMENTS = {
 		"icon": "⛪",
 		"dir": "res://assets/instruments/church_organ/",
 		"release": 0.10,
-		"gain": 0.85,
+		"gain": 0.70,
 		"norm_gain": 9.0,
 		"desc": "Tubos & Acústica Sacra",
 		"reverb_wet": 0.035,
@@ -165,7 +165,7 @@ const INSTRUMENTS = {
 		"icon": "🎻",
 		"dir": "res://assets/instruments/synth_strings/",
 		"release": 0.10,
-		"gain": 0.90,
+		"gain": 0.74,
 		"norm_gain": 7.6,
 		"desc": "Pad Analógico Años 80",
 		"reverb_wet": 0.03,
@@ -177,7 +177,7 @@ const INSTRUMENTS = {
 		"icon": "✨",
 		"dir": "res://assets/instruments/celesta/",
 		"release": 0.10,
-		"gain": 0.90,
+		"gain": 0.78,
 		"norm_gain": 7.0,
 		"desc": "Campanas & Metalófono",
 		"reverb_wet": 0.025,
@@ -189,7 +189,7 @@ const INSTRUMENTS = {
 		"icon": "🎼",
 		"dir": "res://assets/instruments/harpsichord/",
 		"release": 0.10,
-		"gain": 0.92,
+		"gain": 0.82,
 		"norm_gain": 6.6,
 		"desc": "Barroco de Doble Manual",
 		"reverb_wet": 0.015,
@@ -309,23 +309,23 @@ func _apply_instrument_reverb(id: String) -> void:
 			reverb_effect.hipass = 0.35
 			reverb_effect.dry = 1.0
 		"hall":
-			# Spacious, warm concert hall acoustics with immersive natural tail
-			reverb_effect.wet = 0.18
-			reverb_effect.room_size = 0.68
-			reverb_effect.damping = 0.45
-			reverb_effect.predelay_msec = 18.0
-			reverb_effect.spread = 0.85
-			reverb_effect.hipass = 0.22
-			reverb_effect.dry = 1.0
+			# Spacious, warm concert hall acoustics without bass mud or limiter buildup
+			reverb_effect.wet = 0.14
+			reverb_effect.room_size = 0.65
+			reverb_effect.damping = 0.58
+			reverb_effect.predelay_msec = 16.0
+			reverb_effect.spread = 0.65
+			reverb_effect.hipass = 0.36
+			reverb_effect.dry = 0.90
 		"cathedral":
-			# Majestic, deep, expansive cathedral reverb with long decay and spatial reflections
-			reverb_effect.wet = 0.32
-			reverb_effect.room_size = 0.88
-			reverb_effect.damping = 0.25
-			reverb_effect.predelay_msec = 28.0
-			reverb_effect.spread = 1.0
-			reverb_effect.hipass = 0.15
-			reverb_effect.dry = 0.95
+			# Deep cathedral tail with clean low-cut and controlled stereo spread for 5.1/7.1 headsets
+			reverb_effect.wet = 0.22
+			reverb_effect.room_size = 0.82
+			reverb_effect.damping = 0.45
+			reverb_effect.predelay_msec = 24.0
+			reverb_effect.spread = 0.70
+			reverb_effect.hipass = 0.42
+			reverb_effect.dry = 0.84
 
 func set_reverb_preset(preset: String) -> void:
 	current_reverb_preset = preset
@@ -344,9 +344,9 @@ func _setup_bus() -> void:
 			AudioServer.remove_bus_effect(master_idx, effect_index)
 		master_eq = AudioEffectEQ10.new()
 		# Godot's 10-band filter bank sums overlapping octave bands by ~+2.0 dB;
-		# shifting the musical curve by -2.0 dB keeps Master EQ at true unity gain
-		# while keeping upper-mids and highs smooth for equalized 5.1/7.1 headsets.
-		var master_curve: Array[float] = [-2.8, -1.9, -2.6, -3.4, -1.6, -2.0, -3.0, -2.8, -1.9, -2.0]
+		# shifting by -2.0 dB keeps Master EQ at true unity with zero positive boosts
+		# so externally equalized headphones (e.g. HyperX) never stack boosts into clipping.
+		var master_curve: Array[float] = [-2.5, -2.0, -2.3, -2.8, -2.0, -2.0, -2.4, -2.3, -2.0, -2.0]
 		for band: int in range(master_curve.size()):
 			master_eq.set_band_gain_db(band, master_curve[band])
 		AudioServer.add_bus_effect(master_idx, master_eq)
@@ -359,7 +359,7 @@ func _setup_bus() -> void:
 		AudioServer.add_bus_effect(master_idx, master_compressor)
 		master_limiter = AudioEffectHardLimiter.new()
 		master_limiter.pre_gain_db = 0.0
-		master_limiter.ceiling_db = -2.0
+		master_limiter.ceiling_db = -3.5
 		master_limiter.release = 0.15
 		AudioServer.add_bus_effect(master_idx, master_limiter)
 		if record_effect == null:
@@ -424,7 +424,7 @@ func _setup_bus() -> void:
 	AudioServer.add_bus_effect(index, compressor)
 	var limiter: AudioEffectHardLimiter = AudioEffectHardLimiter.new()
 	limiter.pre_gain_db = 0.0
-	limiter.ceiling_db = -2.5
+	limiter.ceiling_db = -3.8
 	limiter.release = 0.12
 	AudioServer.add_bus_effect(index, limiter)
 	_setup_role_buses()
