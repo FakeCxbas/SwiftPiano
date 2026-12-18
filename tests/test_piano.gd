@@ -148,8 +148,8 @@ func _run() -> void:
 			master_comp = effect as AudioEffectCompressor
 		elif effect is AudioEffectHardLimiter:
 			master_lim = effect as AudioEffectHardLimiter
-	check(master_eq != null and is_equal_approx(master_eq.get_band_gain_db(0), -2.8) and is_equal_approx(master_eq.get_band_gain_db(3), -3.4) and is_equal_approx(master_eq.get_band_gain_db(8), -1.9), "Master EQ10 keeps unity-compensated sub, wood, and calm 5.1/7.1 highs")
-	check(master_comp != null and is_equal_approx(master_comp.threshold, -6.0) and is_equal_approx(master_comp.ratio, 1.25) and is_equal_approx(master_comp.attack_us, 25000.0) and is_equal_approx(master_comp.release_ms, 260.0) and is_equal_approx(master_comp.gain, 0.0) and master_lim != null and is_equal_approx(master_lim.pre_gain_db, 0.0) and is_equal_approx(master_lim.ceiling_db, -2.0) and is_equal_approx(master_lim.release, 0.15), "Master uses transparent protection and -2.0 dBFS lookahead ceiling for external EQ/surround DSP")
+	check(master_eq != null and is_equal_approx(master_eq.get_band_gain_db(0), -2.5) and is_equal_approx(master_eq.get_band_gain_db(3), -2.8) and is_equal_approx(master_eq.get_band_gain_db(8), -2.0), "Master EQ10 keeps neutral unity-compensated curve without positive boosts for external headphone EQs")
+	check(master_comp != null and is_equal_approx(master_comp.threshold, -6.0) and is_equal_approx(master_comp.ratio, 1.25) and is_equal_approx(master_comp.attack_us, 25000.0) and is_equal_approx(master_comp.release_ms, 260.0) and is_equal_approx(master_comp.gain, 0.0) and master_lim != null and is_equal_approx(master_lim.pre_gain_db, 0.0) and is_equal_approx(master_lim.ceiling_db, -3.5) and is_equal_approx(master_lim.release, 0.15), "Master uses transparent protection and -3.5 dBFS lookahead ceiling for external EQ/surround DSP")
 	check(app.audio.reverb_effect != null and app.audio.reverb_effect.wet <= 0.04 and app.audio.reverb_effect.room_size <= 0.20 and is_equal_approx(app.audio.reverb_effect.damping, 0.90), "Close-Mic Studio Piano dry reverb (wet <= 0.04, room_size <= 0.20, damping = 0.90)")
 	var piano_bus = AudioServer.get_bus_index("GrandPiano")
 	var high_pass: AudioEffectHighPassFilter = null
@@ -170,7 +170,7 @@ func _run() -> void:
 		elif effect is AudioEffectHardLimiter:
 			limiter = effect as AudioEffectHardLimiter
 	check(high_pass != null and is_equal_approx(high_pass.cutoff_hz, 28.0) and is_equal_approx(high_pass.resonance, 0.5) and stereo_ctrl != null and is_equal_approx(stereo_ctrl.pan_pullout, 0.45) and pad != null and is_equal_approx(pad.volume_db, -10.0), "GrandPiano cleans subsonics, stabilizes stereo side energy, and applies calibrated headroom")
-	check(piano_comp != null and is_equal_approx(piano_comp.threshold, -6.0) and is_equal_approx(piano_comp.attack_us, 21000.0) and is_equal_approx(piano_comp.gain, 0.0) and limiter != null and is_equal_approx(limiter.pre_gain_db, 0.0) and is_equal_approx(limiter.ceiling_db, -2.5), "GrandPiano preserves hammer transients before clean -2.5 dBFS limiting")
+	check(piano_comp != null and is_equal_approx(piano_comp.threshold, -6.0) and is_equal_approx(piano_comp.attack_us, 21000.0) and is_equal_approx(piano_comp.gain, 0.0) and limiter != null and is_equal_approx(limiter.pre_gain_db, 0.0) and is_equal_approx(limiter.ceiling_db, -3.8), "GrandPiano preserves hammer transients before clean -3.8 dBFS limiting")
 	var lead_bus = AudioServer.get_bus_index("PianoLead")
 	var lead_eq = AudioServer.get_bus_effect(lead_bus, 0) as AudioEffectEQ if lead_bus >= 0 and AudioServer.get_bus_effect_count(lead_bus) > 0 else null
 	var lead_pan = AudioServer.get_bus_effect(lead_bus, 1) as AudioEffectPanner if lead_bus >= 0 and AudioServer.get_bus_effect_count(lead_bus) > 1 else null
