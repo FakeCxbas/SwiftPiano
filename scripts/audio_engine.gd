@@ -570,6 +570,8 @@ func _calculate_release_time(midi: int, with_sustain: bool = false, role: String
 		return NO_SUSTAIN_RELEASE
 	if role == "inner":
 		return INNER_SUSTAIN_RELEASE
+	if role == "lead":
+		return SUSTAIN_RELEASE_TREBLE
 	if midi < 55:
 		return SUSTAIN_RELEASE_BASS
 	return SUSTAIN_RELEASE_TREBLE

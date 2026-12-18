@@ -22,6 +22,7 @@ func _run() -> void:
 	_test_step_voicing()
 	_test_live_voicing()
 	await _test_audio_engine()
+	await _test_left_hand_melody_inversion()
 	_test_real_sheet_voicing()
 	await _test_audio_separation_and_capture()
 	await _test_howls_headroom_regression()
@@ -492,6 +493,76 @@ func _test_live_voicing() -> void:
 	var roles: Dictionary = live["roles"]
 	check(velocities.size() == 3 and roles.size() == 3, "Live chord deduplicates repeated pitches")
 	check(roles[48] == Concert.ROLE_BASS and roles[64] == Concert.ROLE_INNER and roles[67] == Concert.ROLE_LEAD, "Live chord assigns bass, inner, and lead roles")
+
+func _test_left_hand_melody_inversion() -> void:
+	var inversion_steps: Array[Dictionary] = [
+		{"notes": [50, 55, 62, 65, 67]},
+		{"notes": [43, 53]},
+		{"notes": [55, 62, 65, 67]},
+		{"notes": [55, 56, 62, 65, 67]},
+		{"notes": [48, 54]},
+		{"notes": [60, 63, 67]},
+		{"notes": [60, 63, 67]},
+		{"notes": [43, 55]},
+	]
+	var voiced: Array[Dictionary] = Concert.build_step_voicing(inversion_steps)
+	var left_leads: Array[Vector2i] = [Vector2i(0, 55), Vector2i(1, 53), Vector2i(2, 55), Vector2i(3, 56), Vector2i(4, 54), Vector2i(7, 55)]
+	for entry: Vector2i in left_leads:
+		var velocities: Dictionary = voiced[entry.x]["voiced_velocities"]
+		var roles: Dictionary = voiced[entry.x]["voice_roles"]
+		check(roles.get(entry.y, "") == Concert.ROLE_LEAD and int(velocities.get(entry.y, 0)) >= 107, "Inverted texture promotes left-hand melody note %d" % entry.y)
+	var support_basses: Array[Vector2i] = [Vector2i(0, 50), Vector2i(1, 43), Vector2i(4, 48), Vector2i(7, 43)]
+	for entry: Vector2i in support_basses:
+		var velocities: Dictionary = voiced[entry.x]["voiced_velocities"]
+		var roles: Dictionary = voiced[entry.x]["voice_roles"]
+		check(roles.get(entry.y, "") == Concert.ROLE_BASS and int(velocities.get(entry.y, 0)) >= 90 and int(velocities.get(entry.y, 0)) <= 98, "Deep support note %d remains subordinate bass" % entry.y)
+	for step_index: int in [0, 2, 3, 5, 6]:
+		var velocities: Dictionary = voiced[step_index]["voiced_velocities"]
+		var roles: Dictionary = voiced[step_index]["voice_roles"]
+		for pitch: int in inversion_steps[step_index]["notes"]:
+			if pitch >= 60:
+				check(roles.get(pitch, "") == Concert.ROLE_INNER and int(velocities.get(pitch, 127)) <= 85, "Upper accompaniment note %d stays warm and subdued" % pitch)
+	check(int(voiced[6]["voiced_velocities"].get(67, 127)) < int(voiced[5]["voiced_velocities"].get(67, 0)), "Repeated right-hand accompaniment attenuates in inversion mode")
+	check(int(voiced[0]["voiced_velocities"].get(55, 0)) - int(voiced[0]["voiced_velocities"].get(67, 127)) >= 22, "Left-hand melody leads upper accompaniment by at least 22 velocity points")
+
+	var final_duet: Array[Dictionary] = [
+		{"notes": [55]}, {"notes": [64, 67]}, {"notes": [64, 67]}, {"notes": [60]},
+		{"notes": [64, 67]}, {"notes": [64, 67]}, {"notes": [55]},
+	]
+	var final_voiced: Array[Dictionary] = Concert.build_step_voicing(final_duet)
+	for step_index: int in [0, 3, 6]:
+		var melody_pitch: int = int(final_duet[step_index]["notes"][0])
+		check(final_voiced[step_index]["voice_roles"].get(melody_pitch, "") == Concert.ROLE_LEAD and int(final_voiced[step_index]["voiced_velocities"].get(melody_pitch, 0)) >= 107, "Final Duet left-hand melody remains lead")
+	for step_index: int in [1, 2, 4, 5]:
+		for pitch: int in [64, 67]:
+			check(final_voiced[step_index]["voice_roles"].get(pitch, "") == Concert.ROLE_INNER and int(final_voiced[step_index]["voiced_velocities"].get(pitch, 127)) <= 85, "Final Duet right-hand ostinato remains inner")
+
+	var moving_octaves: Array[Dictionary] = [
+		{"notes": [60, 67, 72, 76, 84, 88]}, {"notes": [48, 60]}, {"notes": [52, 64]}, {"notes": [55, 67]}, {"notes": [59, 71]},
+	]
+	var octave_voiced: Array[Dictionary] = Concert.build_step_voicing(moving_octaves)
+	for step_index: int in range(1, 5):
+		var octave_top: int = int(moving_octaves[step_index]["notes"][1])
+		check(octave_voiced[step_index]["voice_roles"].get(octave_top, "") == Concert.ROLE_LEAD, "Moving octave top %d remains melodic after high chord" % octave_top)
+
+	if engine == null:
+		return
+	engine.stop_all()
+	engine.concert_voicing_enabled = true
+	for pitch: int in inversion_steps[0]["notes"]:
+		var role: String = str(voiced[0]["voice_roles"].get(pitch, ""))
+		var velocity: int = int(voiced[0]["voiced_velocities"].get(pitch, 0))
+		engine.note_on(900 + pitch, pitch, velocity, role)
+	var voices: Dictionary = engine.voices
+	check((voices[955]["player"] as AudioStreamPlayer).bus == "PianoLead", "Left-hand melody routes to PianoLead")
+	check((voices[962]["player"] as AudioStreamPlayer).bus == "PianoWarm" and (voices[965]["player"] as AudioStreamPlayer).bus == "PianoWarm" and (voices[967]["player"] as AudioStreamPlayer).bus == "PianoWarm", "Right-hand accompaniment routes to PianoWarm")
+	check((voices[950]["player"] as AudioStreamPlayer).bus == "PianoBass", "Left-hand support routes to PianoBass")
+	var lead_drive: float = float(voices[955]["gain"]) * float(voices[955]["weight"])
+	var right_drive: float = float(voices[967]["gain"]) * float(voices[967]["weight"])
+	check(linear_to_db(lead_drive / right_drive) >= 3.5, "Left-hand melody drive exceeds right-hand accompaniment by at least 3.5 dB")
+	check(is_equal_approx(engine._calculate_release_time(53, true, "lead"), engine.SUSTAIN_RELEASE_TREBLE), "Low lead uses treble sustain release")
+	engine.stop_all()
+	await process_frame
 
 func _test_audio_engine() -> void:
 	engine = AudioEngine.new()
