@@ -10,9 +10,9 @@ const SAMPLE_RATE = 44100
 const SAMPLE_GAIN = 0.95
 const DEFAULT_VELOCITY = 108
 const RETRIGGER_FADE = 0.025
-const SUSTAIN_RELEASE_BASS = 2.60
+const SUSTAIN_RELEASE_BASS = 1.85
 const SUSTAIN_RELEASE_TREBLE = 3.40
-const INNER_SUSTAIN_RELEASE: float = 1.95
+const INNER_SUSTAIN_RELEASE: float = 1.80
 const NO_SUSTAIN_RELEASE = 0.12
 const MAX_RELEASED_TAILS = 14
 const MAX_RELEASED_BASS_TAILS = 3
@@ -38,26 +38,26 @@ const GRAND_PIANO_SAMPLE_PEAKS = {
 ## Per-sample normalization gains calibrated across peak and 120 ms attack RMS.
 const INSTRUMENT_SAMPLE_NORMS: Dictionary = {
 	"grand_piano": {
-		21: 2.12, 24: 2.32, 27: 2.02, 30: 2.17, 33: 2.43, 36: 2.76, 39: 2.11, 42: 2.28,
-		45: 2.53, 48: 2.02, 51: 2.09, 54: 3.30, 57: 3.75, 60: 2.16, 63: 2.14, 66: 2.63,
+		21: 1.82, 24: 1.98, 27: 1.76, 30: 1.88, 33: 2.10, 36: 2.32, 39: 1.88, 42: 1.98,
+		45: 2.25, 48: 1.96, 51: 2.04, 54: 2.88, 57: 3.30, 60: 2.16, 63: 2.14, 66: 2.63,
 		69: 3.13, 72: 3.30, 75: 3.65, 78: 2.86, 81: 3.72, 84: 3.25, 87: 2.96, 90: 4.24,
 		93: 5.11, 96: 3.95, 99: 7.20, 102: 4.53, 105: 6.64, 108: 6.44
 	},
 	"steinway_grand": {
-		21: 11.75, 24: 12.80, 27: 19.86, 30: 8.93, 33: 7.42, 36: 7.60, 39: 8.76, 42: 8.21,
-		45: 8.18, 48: 9.49, 51: 8.94, 54: 14.75, 57: 8.81, 60: 16.88, 63: 7.77, 66: 7.77,
+		21: 10.10, 24: 11.00, 27: 17.00, 30: 7.75, 33: 6.50, 36: 6.65, 39: 7.70, 42: 7.25,
+		45: 7.35, 48: 8.80, 51: 8.40, 54: 13.30, 57: 8.30, 60: 16.88, 63: 7.77, 66: 7.77,
 		69: 12.36, 72: 19.03, 75: 11.95, 78: 8.44, 81: 10.12, 84: 10.25, 87: 10.61, 90: 6.46,
 		93: 9.50, 96: 6.89, 99: 6.53, 102: 11.31, 105: 12.09, 108: 11.47
 	},
 	"bright_piano": {
-		21: 6.96, 24: 6.84, 27: 7.19, 30: 7.07, 33: 7.43, 36: 7.93, 39: 6.09, 42: 5.91,
-		45: 5.71, 48: 5.92, 51: 6.34, 54: 6.07, 57: 7.78, 60: 7.50, 63: 11.05, 66: 11.36,
+		21: 6.00, 24: 5.95, 27: 6.25, 30: 6.15, 33: 6.55, 36: 6.95, 39: 5.45, 42: 5.30,
+		45: 5.20, 48: 5.55, 51: 6.00, 54: 5.80, 57: 7.45, 60: 7.50, 63: 11.05, 66: 11.36,
 		69: 6.24, 72: 9.07, 75: 8.47, 78: 9.13, 81: 9.91, 84: 11.32, 87: 6.11, 90: 6.69,
 		93: 6.53, 96: 17.45, 99: 17.62, 102: 17.62, 105: 11.78, 108: 14.42
 	},
 	"honkytonk_piano": {
-		21: 5.97, 24: 5.87, 27: 6.22, 30: 6.07, 33: 6.80, 36: 6.86, 39: 5.19, 42: 5.22,
-		45: 5.08, 48: 4.89, 51: 5.47, 54: 5.47, 57: 6.99, 60: 6.61, 63: 10.27, 66: 9.94,
+		21: 5.15, 24: 5.10, 27: 5.40, 30: 5.30, 33: 5.95, 36: 6.00, 39: 4.65, 42: 4.70,
+		45: 4.65, 48: 4.60, 51: 5.15, 54: 5.25, 57: 6.70, 60: 6.61, 63: 10.27, 66: 9.94,
 		69: 5.45, 72: 8.00, 75: 7.44, 78: 7.38, 81: 7.44, 84: 9.50, 87: 5.74, 90: 5.73,
 		93: 6.33, 96: 15.98, 99: 15.51, 102: 15.98, 105: 8.68, 108: 11.79
 	}
@@ -309,23 +309,23 @@ func _apply_instrument_reverb(id: String) -> void:
 			reverb_effect.hipass = 0.35
 			reverb_effect.dry = 1.0
 		"hall":
-			# Spacious, warm concert hall acoustics without bass mud or limiter buildup
-			reverb_effect.wet = 0.14
-			reverb_effect.room_size = 0.65
-			reverb_effect.damping = 0.58
-			reverb_effect.predelay_msec = 16.0
-			reverb_effect.spread = 0.65
-			reverb_effect.hipass = 0.36
+			# Spacious, warm concert hall acoustics with high-passed reverb tail for 7.1 surround
+			reverb_effect.wet = 0.12
+			reverb_effect.room_size = 0.62
+			reverb_effect.damping = 0.62
+			reverb_effect.predelay_msec = 18.0
+			reverb_effect.spread = 0.45
+			reverb_effect.hipass = 0.52
 			reverb_effect.dry = 0.90
 		"cathedral":
-			# Deep cathedral tail with clean low-cut and controlled stereo spread for 5.1/7.1 headsets
-			reverb_effect.wet = 0.22
-			reverb_effect.room_size = 0.82
-			reverb_effect.damping = 0.45
+			# Deep cathedral tail with Abbey-Road-style low-cut so bass stays tight and never bloats 7.1 LFE
+			reverb_effect.wet = 0.17
+			reverb_effect.room_size = 0.78
+			reverb_effect.damping = 0.55
 			reverb_effect.predelay_msec = 24.0
-			reverb_effect.spread = 0.70
-			reverb_effect.hipass = 0.42
-			reverb_effect.dry = 0.84
+			reverb_effect.spread = 0.48
+			reverb_effect.hipass = 0.62
+			reverb_effect.dry = 0.86
 
 func set_reverb_preset(preset: String) -> void:
 	current_reverb_preset = preset
@@ -346,7 +346,7 @@ func _setup_bus() -> void:
 		# Godot's 10-band filter bank sums overlapping octave bands by ~+2.0 dB;
 		# shifting by -2.0 dB keeps Master EQ at true unity with zero positive boosts
 		# so externally equalized headphones (e.g. HyperX) never stack boosts into clipping.
-		var master_curve: Array[float] = [-2.5, -2.2, -2.5, -2.8, -2.0, -2.0, -2.4, -2.3, -2.0, -2.0]
+		var master_curve: Array[float] = [-3.6, -3.0, -2.8, -2.9, -2.0, -2.0, -2.4, -2.3, -2.0, -2.0]
 		for band: int in range(master_curve.size()):
 			master_eq.set_band_gain_db(band, master_curve[band])
 		AudioServer.add_bus_effect(master_idx, master_eq)
@@ -401,8 +401,8 @@ func _setup_bus() -> void:
 	AudioServer.set_bus_name(index, "GrandPiano")
 	AudioServer.set_bus_send(index, "PianoReverb")
 	var high_pass: AudioEffectHighPassFilter = AudioEffectHighPassFilter.new()
-	high_pass.cutoff_hz = 28.0
-	high_pass.resonance = 0.5
+	high_pass.cutoff_hz = 38.0
+	high_pass.resonance = 0.45
 	high_pass.db = AudioEffectFilter.FILTER_12DB
 	AudioServer.add_bus_effect(index, high_pass)
 	# Tame excessive L-R side energy and right-channel skew in close-mic treble samples
@@ -440,18 +440,29 @@ func _setup_role_buses() -> void:
 			index = AudioServer.bus_count - 1
 			AudioServer.set_bus_name(index, bus_name)
 		AudioServer.set_bus_send(index, "GrandPiano")
-		AudioServer.set_bus_volume_db(index, -0.6 if bus_name == "PianoWarm" else 0.0)
+		var role_vol_db: float = -0.6 if bus_name == "PianoBass" else (-0.6 if bus_name == "PianoWarm" else 0.0)
+		AudioServer.set_bus_volume_db(index, role_vol_db)
 		var low_pass: AudioEffectLowPassFilter = null
+		var bass_hpf: AudioEffectHighPassFilter = null
 		var equalizer: AudioEffectEQ = null
 		var panner: AudioEffectPanner = null
 		for eff_i: int in range(AudioServer.get_bus_effect_count(index)):
 			var eff: AudioEffect = AudioServer.get_bus_effect(index, eff_i)
 			if eff is AudioEffectLowPassFilter and low_pass == null:
 				low_pass = eff as AudioEffectLowPassFilter
+			elif eff is AudioEffectHighPassFilter and bass_hpf == null:
+				bass_hpf = eff as AudioEffectHighPassFilter
 			elif eff is AudioEffectEQ and equalizer == null:
 				equalizer = eff as AudioEffectEQ
 			elif eff is AudioEffectPanner and panner == null:
 				panner = eff as AudioEffectPanner
+		if bus_name == "PianoBass":
+			if bass_hpf == null:
+				bass_hpf = AudioEffectHighPassFilter.new()
+				AudioServer.add_bus_effect(index, bass_hpf)
+			bass_hpf.cutoff_hz = 38.0
+			bass_hpf.resonance = 0.42
+			bass_hpf.db = AudioEffectFilter.FILTER_12DB
 		if bus_name == "PianoWarm":
 			if low_pass == null:
 				low_pass = AudioEffectLowPassFilter.new()
@@ -467,7 +478,7 @@ func _setup_role_buses() -> void:
 				panner = AudioEffectPanner.new()
 				AudioServer.add_bus_effect(index, panner)
 			# Offset right-skewed close-mic treble samples so right ear stays balanced in 5.1/7.1.
-			panner.pan = -0.10
+			panner.pan = -0.14
 		match bus_name:
 			"PianoLead":
 				# 6-band EQ centers: 0=32Hz, 1=100Hz, 2=320Hz, 3=1kHz, 4=3.2kHz, 5=10kHz
@@ -485,10 +496,10 @@ func _setup_role_buses() -> void:
 				equalizer.set_band_gain_db(4, -1.0)
 				equalizer.set_band_gain_db(5, 0.0)
 			"PianoBass":
-				equalizer.set_band_gain_db(0, 0.0)
-				equalizer.set_band_gain_db(1, -0.3)
-				equalizer.set_band_gain_db(2, -1.4)
-				equalizer.set_band_gain_db(3, 0.3)
+				equalizer.set_band_gain_db(0, -1.8)
+				equalizer.set_band_gain_db(1, -1.0)
+				equalizer.set_band_gain_db(2, -1.5)
+				equalizer.set_band_gain_db(3, 0.5)
 				equalizer.set_band_gain_db(4, -0.4)
 				equalizer.set_band_gain_db(5, 0.0)
 
@@ -627,8 +638,8 @@ func _compute_role_weight(midi: int, velocity: int, role: String) -> float:
 		"inner":
 			return clampf(pow(float(clampi(velocity, 1, 127)) / 108.0, 0.25) * 0.86, 0.74, 0.90)
 		"bass":
-			var bass_body: float = lerpf(1.02, 0.98, clampf(float(midi - 28) / 26.0, 0.0, 1.0))
-			return clampf(bass_body * pow(float(clampi(velocity, 1, 127)) / 108.0, 0.22), 0.88, 1.02)
+			var bass_body: float = lerpf(0.98, 0.98, clampf(float(midi - 28) / 26.0, 0.0, 1.0))
+			return clampf(bass_body * pow(float(clampi(velocity, 1, 127)) / 108.0, 0.22), 0.86, 0.98)
 		"lead":
 			var lead_bloom: float = 1.0 + 0.04 * clampf(float(midi - 60) / 30.0, 0.0, 1.0)
 			return clampf(lead_bloom * pow(float(clampi(velocity, 1, 127)) / 108.0, 0.20), 0.94, 1.06)
