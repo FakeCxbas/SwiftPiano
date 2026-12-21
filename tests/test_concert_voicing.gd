@@ -247,6 +247,46 @@ func _test_howls_headroom_regression() -> void:
 		if volume_percent <= 62:
 			check(peak < db_to_linear(-3.45), "Howl's %d%% playback stays cleanly below the -3.5 dBFS Master ceiling" % volume_percent)
 	local_engine.stop_all()
+	local_engine.set_reverb_preset("cathedral")
+	local_engine.set_volume(200)
+	await create_timer(0.15).timeout
+	capture.clear_buffer()
+	var cath_tok: int = 9200
+	for step_index: int in range(24):
+		var st_c: Dictionary = steps[step_index]
+		var notes_c: Array = st_c.get("notes", [])
+		var vels_c: Dictionary = st_c.get("voiced_velocities", {})
+		var roles_c: Dictionary = st_c.get("voice_roles", {})
+		var tr_c: int = int(st_c.get("transposition", 0)) if st_c.get("transposition", 0) != null else 0
+		for note_c: Variant in notes_c:
+			var raw_c: int = int(note_c)
+			var pitch_c: int = raw_c + tr_c
+			if pitch_c >= 21 and pitch_c <= 108:
+				local_engine.note_on(cath_tok, pitch_c, int(vels_c.get(raw_c, 108)), str(roles_c.get(raw_c, "")), 108)
+				local_engine.note_off(cath_tok)
+				cath_tok += 1
+		await create_timer(0.08).timeout
+	await create_timer(0.45).timeout
+	var cath_frames: PackedVector2Array = capture.get_buffer(capture.get_frames_available())
+	var cath_pk: float = 0.0
+	var cath_energy: float = 0.0
+	var cath_mid: float = 0.0
+	var cath_side: float = 0.0
+	var cath_clip: int = 0
+	for frame_c: Vector2 in cath_frames:
+		cath_pk = maxf(cath_pk, maxf(absf(frame_c.x), absf(frame_c.y)))
+		cath_energy += frame_c.length_squared()
+		var mc: float = 0.5 * (frame_c.x + frame_c.y)
+		var sc: float = 0.5 * (frame_c.x - frame_c.y)
+		cath_mid += mc * mc
+		cath_side += sc * sc
+		if absf(frame_c.x) >= 1.0 or absf(frame_c.y) >= 1.0:
+			cath_clip += 1
+	var cath_rms: float = sqrt(cath_energy / maxf(1.0, float(cath_frames.size() * 2)))
+	var cath_crest: float = linear_to_db(cath_pk / maxf(cath_rms, 0.000001))
+	var cath_side_mid: float = linear_to_db(sqrt(cath_side / maxf(1.0, float(cath_frames.size()))) / maxf(sqrt(cath_mid / maxf(1.0, float(cath_frames.size()))), 0.000001))
+	check(cath_clip == 0 and cath_pk <= db_to_linear(-3.45) and cath_crest >= 10.5 and cath_side_mid <= -6.0, "Howl's 100% Cathedral playback preserves >=10.5 dB crest factor and <=-6.0 dB Side/Mid for 7.1 surround")
+	local_engine.stop_all()
 	await create_timer(0.15).timeout
 	AudioServer.remove_bus_effect(master_index, capture_index)
 	local_engine.queue_free()
