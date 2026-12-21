@@ -193,7 +193,7 @@ func _test_howls_headroom_regression() -> void:
 	capture.buffer_length = 4.0
 	var capture_index: int = AudioServer.get_bus_effect_count(master_index)
 	AudioServer.add_bus_effect(master_index, capture)
-	for volume_percent: int in [48, 100]:
+	for volume_percent: int in [48, 62, 100]:
 		local_engine.stop_all()
 		await create_timer(0.15).timeout
 		capture.clear_buffer()
@@ -241,11 +241,11 @@ func _test_howls_headroom_regression() -> void:
 		var lr_diff_db: float = absf(linear_to_db(sqrt(right_energy / frame_count) / maxf(sqrt(left_energy / frame_count), 0.000001)))
 		var side_to_mid_db: float = linear_to_db(sqrt(side_energy / frame_count) / maxf(sqrt(mid_energy / frame_count), 0.000001))
 		check(not frames.is_empty() and clipped == 0, "Howl's %d%% playback has zero clipped frames" % volume_percent)
-		check(crest_db >= (11.0 if volume_percent == 48 else 10.0), "Howl's %d%% playback preserves acoustic crest factor" % volume_percent)
+		check(crest_db >= (11.0 if volume_percent <= 62 else 10.5), "Howl's %d%% playback preserves acoustic crest factor" % volume_percent)
 		check(lr_diff_db <= 2.5, "Howl's %d%% playback keeps L/R stereo balance within 2.5 dB" % volume_percent)
 		check(side_to_mid_db <= -5.0, "Howl's %d%% playback keeps Side-to-Mid <= -5.0 dB for clean 5.1/7.1 upmixing" % volume_percent)
-		if volume_percent == 48:
-			check(peak < db_to_linear(-2.5), "Howl's 48%% playback stays cleanly below the -2.0 dBFS Master ceiling")
+		if volume_percent <= 62:
+			check(peak < db_to_linear(-3.45), "Howl's %d%% playback stays cleanly below the -3.5 dBFS Master ceiling" % volume_percent)
 	local_engine.stop_all()
 	await create_timer(0.15).timeout
 	AudioServer.remove_bus_effect(master_index, capture_index)
