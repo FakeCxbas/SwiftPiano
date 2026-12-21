@@ -12,7 +12,7 @@ const DEFAULT_VELOCITY = 108
 const RETRIGGER_FADE = 0.025
 const SUSTAIN_RELEASE_BASS = 2.60
 const SUSTAIN_RELEASE_TREBLE = 3.40
-const INNER_SUSTAIN_RELEASE: float = 2.35
+const INNER_SUSTAIN_RELEASE: float = 1.95
 const NO_SUSTAIN_RELEASE = 0.12
 const MAX_RELEASED_TAILS = 14
 const MAX_RELEASED_BASS_TAILS = 3
@@ -346,7 +346,7 @@ func _setup_bus() -> void:
 		# Godot's 10-band filter bank sums overlapping octave bands by ~+2.0 dB;
 		# shifting by -2.0 dB keeps Master EQ at true unity with zero positive boosts
 		# so externally equalized headphones (e.g. HyperX) never stack boosts into clipping.
-		var master_curve: Array[float] = [-2.5, -2.0, -2.3, -2.8, -2.0, -2.0, -2.4, -2.3, -2.0, -2.0]
+		var master_curve: Array[float] = [-2.5, -2.2, -2.5, -2.8, -2.0, -2.0, -2.4, -2.3, -2.0, -2.0]
 		for band: int in range(master_curve.size()):
 			master_eq.set_band_gain_db(band, master_curve[band])
 		AudioServer.add_bus_effect(master_idx, master_eq)
@@ -440,6 +440,7 @@ func _setup_role_buses() -> void:
 			index = AudioServer.bus_count - 1
 			AudioServer.set_bus_name(index, bus_name)
 		AudioServer.set_bus_send(index, "GrandPiano")
+		AudioServer.set_bus_volume_db(index, -0.6 if bus_name == "PianoWarm" else 0.0)
 		var low_pass: AudioEffectLowPassFilter = null
 		var equalizer: AudioEffectEQ = null
 		var panner: AudioEffectPanner = null
@@ -478,15 +479,15 @@ func _setup_role_buses() -> void:
 				equalizer.set_band_gain_db(5, 0.2)
 			"PianoWarm":
 				equalizer.set_band_gain_db(0, 0.0)
-				equalizer.set_band_gain_db(1, 0.0)
-				equalizer.set_band_gain_db(2, -0.8)
-				equalizer.set_band_gain_db(3, -0.4)
-				equalizer.set_band_gain_db(4, -0.8)
+				equalizer.set_band_gain_db(1, -0.3)
+				equalizer.set_band_gain_db(2, -1.1)
+				equalizer.set_band_gain_db(3, -0.5)
+				equalizer.set_band_gain_db(4, -1.0)
 				equalizer.set_band_gain_db(5, 0.0)
 			"PianoBass":
 				equalizer.set_band_gain_db(0, 0.0)
-				equalizer.set_band_gain_db(1, 0.6)
-				equalizer.set_band_gain_db(2, -1.2)
+				equalizer.set_band_gain_db(1, -0.3)
+				equalizer.set_band_gain_db(2, -1.4)
 				equalizer.set_band_gain_db(3, 0.3)
 				equalizer.set_band_gain_db(4, -0.4)
 				equalizer.set_band_gain_db(5, 0.0)
@@ -626,8 +627,8 @@ func _compute_role_weight(midi: int, velocity: int, role: String) -> float:
 		"inner":
 			return clampf(pow(float(clampi(velocity, 1, 127)) / 108.0, 0.25) * 0.86, 0.74, 0.90)
 		"bass":
-			var bass_body: float = lerpf(1.08, 1.01, clampf(float(midi - 28) / 26.0, 0.0, 1.0))
-			return clampf(bass_body * pow(float(clampi(velocity, 1, 127)) / 108.0, 0.22), 0.90, 1.08)
+			var bass_body: float = lerpf(1.02, 0.98, clampf(float(midi - 28) / 26.0, 0.0, 1.0))
+			return clampf(bass_body * pow(float(clampi(velocity, 1, 127)) / 108.0, 0.22), 0.88, 1.02)
 		"lead":
 			var lead_bloom: float = 1.0 + 0.04 * clampf(float(midi - 60) / 30.0, 0.0, 1.0)
 			return clampf(lead_bloom * pow(float(clampi(velocity, 1, 127)) / 108.0, 0.20), 0.94, 1.06)
