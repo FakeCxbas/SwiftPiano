@@ -313,6 +313,8 @@ func _sync_hand_mesh_visibility() -> void:
 		
 	if hands_3d_container != null:
 		hands_3d_container.visible = show_3d
+	if hands_3d_viewport != null:
+		hands_3d_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if show_3d else SubViewport.UPDATE_DISABLED
 	if key_glow_layer != null:
 		key_glow_layer.visible = draw_2d_keys
 		key_glow_layer.queue_redraw()

@@ -258,12 +258,12 @@ func _process(delta: float) -> void:
 		stage_3d.set_playback_time(_get_current_song_time())
 		_sync_stage_3d_cascade_mode()
 
-	if visualizer != null:
+	if visualizer != null and stage_mode != "3d":
 		visualizer.melody_color = active_color
 		visualizer.set_playback_timing(step_delays, _bot_current_delay if bot_enabled else _get_step_delay(step_index), user_transposition)
 		visualizer.set_playback_context(steps, steps.size() if _bot_finishing else step_index, _bot_elapsed / maxf(0.001, _bot_current_delay) if bot_enabled else 0.0, bot_bpm, bot_enabled or (auto_enabled and auto_cascade_mode == "falling"))
 
-	if visualizer != null and keyboard != null:
+	if visualizer != null and keyboard != null and stage_mode != "3d":
 		if bot_enabled:
 			var centroids: Dictionary = visualizer.get_upcoming_note_centroids(0.40)
 			var left_x: float = float(centroids.get("left", -1.0)) if centroids.get("has_left", false) else -1.0
@@ -834,14 +834,20 @@ func toggle_auto_cascade_mode() -> void:
 func _sync_stage_mode() -> void:
 	if stage_mode not in ["3d", "2d"]:
 		stage_mode = "3d"
+	var use_3d: bool = stage_mode == "3d"
 	if stage_3d != null:
-		stage_3d.visible = stage_mode == "3d"
+		stage_3d.visible = use_3d
+		stage_3d.set_process(use_3d)
+		if stage_3d.stage_viewport != null:
+			stage_3d.stage_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if use_3d else SubViewport.UPDATE_DISABLED
 	if visualizer != null:
-		visualizer.visible = stage_mode != "3d"
+		visualizer.visible = not use_3d
+		visualizer.set_process(not use_3d)
 	if keyboard != null:
-		keyboard.draw_2d_keys = stage_mode != "3d"
+		keyboard.draw_2d_keys = not use_3d
+		keyboard.call("_sync_hand_mesh_visibility")
 	if menu != null and menu.has_method("set_stage_3d_enabled"):
-		menu.set_stage_3d_enabled(stage_mode == "3d")
+		menu.set_stage_3d_enabled(use_3d)
 
 func _get_current_song_time() -> float:
 	if steps.is_empty():
@@ -1104,6 +1110,8 @@ func _set_appearance(color: Color, use_rainbow: bool, light_setting: Variant = "
 	if visualizer != null:
 		visualizer.rhythm_flashes = rhythm_flashes
 		visualizer.light_mode = current_light_mode
+	if stage_3d != null:
+		stage_3d.set_light_mode(current_light_mode, rhythm_flashes)
 	keyboard.active_color = active_color
 	keyboard.recolor(active_color)
 	if not rainbow:
@@ -1149,6 +1157,8 @@ func _change_bar_style(style: String) -> void:
 		visualizer.queue_redraw()
 		if visualizer.halo != null:
 			visualizer.halo.queue_redraw()
+	if stage_3d != null:
+		stage_3d.set_bar_style(style)
 	save_user_settings()
 
 func _change_reverb_preset(preset: String) -> void:
@@ -1544,7 +1554,10 @@ func _press_source(source: Variant, notes: Array, note_velocities: Dictionary = 
 			creator_overlay.on_note_triggered(pitches)
 	if rhythm_flashes and not group.is_empty():
 		var chord_strength = clampf(float(group.size()) / 2.0, 0.9, 2.2)
-		visualizer.trigger_flash(first_color, chord_strength, pitches)
+		if stage_mode == "3d" and stage_3d != null:
+			stage_3d.trigger_flash(first_color, chord_strength, pitches)
+		elif visualizer != null:
+			visualizer.trigger_flash(first_color, chord_strength, pitches)
 
 func _release_source(source: Variant) -> void:
 	if not sources.has(source):

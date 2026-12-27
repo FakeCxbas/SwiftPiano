@@ -47,6 +47,22 @@ const HAND_SCENES: Array[PackedScene] = [preload("res://assets/hands/hand_3d_lef
 const ANIME: Shader = preload("res://shaders/hand_3d_anime.gdshader")
 const OUTLINE: Shader = preload("res://shaders/hand_3d_outline.gdshader")
 const SKIN: Texture2D = preload("res://assets/hands/hand_anime_texture.png")
+const MAX_POOLED_BAR_FX: int = 64
+const BAR_SHADERS: Dictionary = {
+	"laser_crystal": preload("res://shaders/bar_laser_crystal.gdshader"),
+	"stardust": preload("res://shaders/bar_stardust.gdshader"),
+	"comet": preload("res://shaders/bar_comet.gdshader"),
+	"cyber_pulse": preload("res://shaders/bar_cyber_pulse.gdshader"),
+	"frosted_glass": preload("res://shaders/bar_frosted_glass.gdshader"),
+	"plasma": preload("res://shaders/bar_plasma.gdshader"),
+	"harmonic": preload("res://shaders/bar_harmonic.gdshader"),
+}
+const SHOW_SHADERS: Dictionary = {
+	"supernova": preload("res://shaders/show_supernova.gdshader"),
+	"aurora": preload("res://shaders/show_aurora.gdshader"),
+	"rave": preload("res://shaders/show_neon_rave.gdshader"),
+	"synthwave": preload("res://shaders/show_synthwave.gdshader"),
+}
 var stage_viewport: SubViewport
 var camera: Camera3D
 var world_root: Node3D
@@ -54,6 +70,7 @@ var _keys: Array[MeshInstance3D] = []
 var _key_materials: Array[StandardMaterial3D] = []
 var _rest: Array[Vector3] = []
 var _pressed: PackedByteArray = PackedByteArray()
+var _key_dirty: PackedByteArray = PackedByteArray()
 var _depth: PackedFloat32Array = PackedFloat32Array()
 var _depth_vel: PackedFloat32Array = PackedFloat32Array()
 var _energy: PackedFloat32Array = PackedFloat32Array()
@@ -80,11 +97,17 @@ var _live_cascade_enabled: bool = false
 var _live_notes: Array[LiveNote] = []
 var _overlay_root: Node2D
 var _overlay_clip: Control
+var _show_shader_rect: ColorRect
+var _show_mat: ShaderMaterial
+var _bar_fx_container: Control
+var _bar_fx_nodes: Array[ColorRect] = []
+var _bar_fx_materials: Array[ShaderMaterial] = []
 var _pill_layer: Node2D
 var _flare_layer: Node2D
 var _gaussian_tex: ImageTexture
 var _pill_font: FontVariation
 var _strike_rail_y: float = 0.0
+var _overlay_bounds_dirty: bool = true
 var _overlay_had_content: bool = false
 var _playback_time: float = 0.0
 var _note_cursor: int = 0
@@ -93,6 +116,21 @@ var _visual_note_cursor: int = 0
 var _smooth_cascade_clock: bool = false
 var _hands_enabled: bool = true
 var _anticipation_enabled: bool = true
+var bar_style: String = "laser_crystal"
+var light_mode: String = "supernova"
+var rhythm_flashes: bool = false
+var _flash_intensity: float = 0.0
+var _flash_color: Color = Color("#64e8d0")
+var _energy_scale: float = 1.0
+var _recent_strikes: Array[float] = []
+var _shockwaves: Array[Dictionary] = []
+var _spotlights: Array[Dictionary] = []
+var _sparks: Array[Dictionary] = []
+var _key_rings: Array[Dictionary] = []
+var _eq_bands: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var _corner_cos: PackedFloat32Array = PackedFloat32Array()
+var _corner_sin: PackedFloat32Array = PackedFloat32Array()
+var _label_font_size_cache: Dictionary = {}
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -101,7 +139,7 @@ func _ready() -> void:
 	stage_viewport.name = "StageViewport"
 	stage_viewport.own_world_3d = true
 	stage_viewport.transparent_bg = true
-	stage_viewport.msaa_3d = SubViewport.MSAA_4X
+	stage_viewport.msaa_3d = SubViewport.MSAA_2X
 	stage_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(stage_viewport)
 	world_root = Node3D.new()
@@ -155,6 +193,16 @@ func _ready() -> void:
 	for midi in range(24, 109, 12):
 		var guide: MeshInstance3D = _box("OctaveGuide%d" % midi, Vector3(0.0005, 0.0004, CASCADE_SPAN * sqrt(1.0 + SLOPE * SLOPE)), Vector3(_rest[midi - 21].x - KeyMap3D.WHITE_STEP * 0.5, STRIKE_Y - 0.0035 + CASCADE_SPAN * 0.5 * SLOPE, STRIKE_Z - CASCADE_SPAN * 0.5), _material(Color("303342"), 0.8, 0.1))
 		guide.rotation.x = atan(SLOPE)
+	_key_dirty.resize(88)
+	_key_dirty.fill(1)
+	_corner_cos.resize(28)
+	_corner_sin.resize(28)
+	for corner: int in range(4):
+		for seg: int in range(7):
+			var angle: float = PI + float(corner) * PI * 0.5 + float(seg) * PI / 12.0
+			var table_idx: int = corner * 7 + seg
+			_corner_cos[table_idx] = cos(angle)
+			_corner_sin[table_idx] = sin(angle)
 	_pill_font = FontVariation.new()
 	_pill_font.base_font = ThemeDB.fallback_font
 	_pill_font.variation_embolden = 0.28
@@ -167,6 +215,19 @@ func _ready() -> void:
 	_overlay_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_clip.clip_contents = true
 	_overlay_root.add_child(_overlay_clip)
+	_show_shader_rect = ColorRect.new()
+	_show_shader_rect.name = "ShowShaderRect3D"
+	_show_shader_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_show_mat = ShaderMaterial.new()
+	_show_shader_rect.material = _show_mat
+	_show_shader_rect.visible = false
+	_overlay_clip.add_child(_show_shader_rect)
+	_bar_fx_container = Control.new()
+	_bar_fx_container.name = "BarFxContainer3D"
+	_bar_fx_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay_clip.add_child(_bar_fx_container)
+	for _i: int in range(MAX_POOLED_BAR_FX):
+		_alloc_bar_fx_node()
 	_pill_layer = Node2D.new()
 	_pill_layer.name = "CascadePillLayer"
 	_pill_layer.draw.connect(_draw_cascade_pills)
@@ -180,6 +241,82 @@ func _ready() -> void:
 	_overlay_clip.add_child(_flare_layer)
 	resized.connect(_on_resized)
 	arrange(size)
+
+func _alloc_bar_fx_node() -> ColorRect:
+	var cr: ColorRect = ColorRect.new()
+	cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cr.visible = false
+	var mat: ShaderMaterial = ShaderMaterial.new()
+	if BAR_SHADERS.has(bar_style):
+		mat.shader = BAR_SHADERS[bar_style]
+	cr.material = mat
+	_bar_fx_container.add_child(cr)
+	_bar_fx_nodes.append(cr)
+	_bar_fx_materials.append(mat)
+	return cr
+
+func set_bar_style(style: String) -> void:
+	if bar_style == style:
+		return
+	bar_style = style if BAR_SHADERS.has(style) else "laser_crystal"
+	var shader: Shader = BAR_SHADERS[bar_style]
+	for mat: ShaderMaterial in _bar_fx_materials:
+		if mat.shader != shader:
+			mat.shader = shader
+	_request_cascade_redraw()
+
+func set_light_mode(mode: String, enabled: bool = true) -> void:
+	light_mode = mode
+	rhythm_flashes = enabled and (mode != "off")
+	if not rhythm_flashes:
+		_flash_intensity = 0.0
+		_shockwaves.clear()
+		_spotlights.clear()
+		if _show_shader_rect != null:
+			_show_shader_rect.visible = false
+	_request_cascade_redraw()
+
+func trigger_flash(color: Color, strength: float = 1.0, midis: Array = []) -> void:
+	if not rhythm_flashes or light_mode == "off" or _strike_rail_y <= 1.0:
+		return
+	_flash_color = color
+	_flash_intensity = minf(2.0, _flash_intensity + strength * 0.85 * _energy_scale)
+	_recent_strikes.append(_elapsed_time)
+	var key_xs: Array[float] = []
+	for m: Variant in midis:
+		var midi: int = int(m)
+		var idx: int = midi - 21
+		if idx >= 0 and idx < _rest.size():
+			var proj_x: float = _project_3d(Vector3(_rest[idx].x, 0.024, -0.079)).x
+			key_xs.append(proj_x)
+			if _key_rings.size() < 24:
+				_key_rings.append({"origin": Vector2(proj_x, _strike_rail_y), "radius": 8.0, "max_radius": 72.0 + 28.0 * strength, "speed": 260.0, "alpha": 0.85, "color": color})
+	var origin_x: float = size.x * 0.5
+	if not key_xs.is_empty():
+		var sum_x: float = 0.0
+		for kx: float in key_xs:
+			sum_x += kx
+		origin_x = sum_x / float(key_xs.size())
+	if light_mode == "supernova" and _shockwaves.size() < 4:
+		_shockwaves.append({"origin": Vector2(origin_x, _strike_rail_y), "radius": 0.04, "max_radius": 1.35, "speed": 1.15, "alpha": 0.90, "color": color})
+	elif light_mode == "rave":
+		for kx: float in key_xs:
+			if _spotlights.size() >= 6:
+				break
+			_spotlights.append({"origin": Vector2(kx, _strike_rail_y), "target_x": clampf(kx + randf_range(-180.0, 180.0), 0.0, size.x), "alpha": 0.50 * _energy_scale, "life": 0.65, "max_life": 0.65, "spread": randf_range(0.06, 0.12)})
+	elif light_mode == "starlight":
+		var count: int = mini(6, maxi(2, key_xs.size() * 2))
+		for _s: int in range(count):
+			if _sparks.size() >= 80:
+				break
+			var sx: float = key_xs[randi() % key_xs.size()] if not key_xs.is_empty() else origin_x
+			_sparks.append({"pos": Vector2(sx + randf_range(-20.0, 20.0), _strike_rail_y), "vel": Vector2(randf_range(-70.0, 70.0), randf_range(-420.0, -200.0)), "life": randf_range(0.45, 0.95), "max_life": 0.95, "color": color, "size": randf_range(2.5, 4.5)})
+	elif light_mode != "off" and _sparks.size() < 60:
+		for kx: float in key_xs:
+			if _sparks.size() >= 60:
+				break
+			_sparks.append({"pos": Vector2(kx, _strike_rail_y), "vel": Vector2(randf_range(-110.0, 110.0), randf_range(-280.0, -90.0)), "life": randf_range(0.28, 0.55), "max_life": 0.55, "color": color, "size": randf_range(2.0, 3.6)})
+	_request_cascade_redraw()
 
 static func musical_note_name(midi: int) -> String:
 	if midi < 21 or midi > 108:
@@ -398,6 +535,7 @@ func press_key(midi: int, color: Color, token: int = -1) -> void:
 	if index < 0 or index >= _keys.size():
 		return
 	_pressed[index] = 1
+	_key_dirty[index] = 1
 	_depth[index] = minf(_depth[index], 0.25)
 	_depth_vel[index] = maxf(_depth_vel[index], 12.0)
 	_strike_serial[index] += 1
@@ -430,6 +568,7 @@ func release_key(midi: int) -> void:
 	var index: int = midi - 21
 	if index >= 0 and index < _pressed.size():
 		_pressed[index] = 0
+		_key_dirty[index] = 1
 		_energy[index] = 0.0
 		_rail_pulse[index] = 0.0
 		_sync_rail_segment(index)
@@ -440,6 +579,7 @@ func release_key(midi: int) -> void:
 
 func release_all() -> void:
 	_pressed.fill(0)
+	_key_dirty.fill(1)
 	_energy.fill(0.0)
 	_rail_pulse.fill(0.0)
 	for i: int in range(_rail_segments.size()):
@@ -543,7 +683,11 @@ func _update_overlay_bounds() -> void:
 	var changed: bool = not _overlay_clip.size.is_equal_approx(new_size)
 	_overlay_clip.position = Vector2.ZERO
 	_overlay_clip.size = new_size
+	if _show_shader_rect != null:
+		_show_shader_rect.size = new_size
+	_overlay_bounds_dirty = false
 	if changed:
+		_label_font_size_cache.clear()
 		_request_cascade_redraw()
 
 func arrange(viewport_size: Vector2) -> void:
@@ -580,15 +724,19 @@ func _process(delta: float) -> void:
 	var dt: float = clampf(delta, 0.0, 0.033)
 	var damping: float = 1.0 - exp(-24.0 * delta)
 	for index in range(_keys.size()):
+		if _pressed[index] == 0 and _key_dirty[index] == 0:
+			continue
 		var target_depth: float = float(_pressed[index])
 		var stiffness: float = 780.0 if _pressed[index] != 0 else 460.0
 		var damp: float = 44.0 if _pressed[index] != 0 else 34.0
 		var accel: float = (target_depth - _depth[index]) * stiffness - _depth_vel[index] * damp
 		_depth_vel[index] += accel * dt
 		_depth[index] = clampf(_depth[index] + _depth_vel[index] * dt, -0.04, 1.08)
+		var settled: bool = false
 		if absf(_depth[index] - target_depth) < 0.0005 and absf(_depth_vel[index]) < 0.005:
 			_depth[index] = target_depth
 			_depth_vel[index] = 0.0
+			settled = true
 		_keys[index].transform = key_map.get_key_pressed_transform(index + 21, _depth[index])
 		var press_vis: float = clampf(_depth[index], 0.0, 1.0)
 		var mat: StandardMaterial3D = _key_materials[index]
@@ -609,9 +757,12 @@ func _process(delta: float) -> void:
 		_energy[index] = 2.0 if active_glow else 0.0
 		_rail_pulse[index] = _rail_pulse[index] * exp(-14.0 * dt) if active_glow else 0.0
 		_sync_rail_segment(index)
+		if settled and not active_glow:
+			_key_dirty[index] = 0
 	_elapsed_time += delta
 	_update_hands(delta)
 	_update_hand_lights(damping)
+	_update_show_effects(dt)
 	_update_cascade(delta)
 
 func _update_hands(delta: float) -> void:
@@ -681,6 +832,113 @@ func get_visible_pills() -> Array[Dictionary]:
 		used += 1
 	return result
 
+func _update_show_effects(dt: float) -> void:
+	if _flash_intensity > 0.0:
+		_flash_intensity = maxf(0.0, _flash_intensity - dt * 3.2)
+	var cutoff: float = _elapsed_time - 0.35
+	while not _recent_strikes.is_empty() and _recent_strikes[0] < cutoff:
+		_recent_strikes.remove_at(0)
+	var active_count: int = 0
+	for b: int in range(16):
+		_eq_bands[b] = maxf(0.0, _eq_bands[b] - dt * 2.6)
+	for index: int in range(_pressed.size()):
+		if _pressed[index] != 0:
+			active_count += 1
+			var band_idx: int = clampi(int(float(index) / 87.0 * 15.0), 0, 15)
+			_eq_bands[band_idx] = minf(1.0, _eq_bands[band_idx] + dt * 6.0 * _energy_scale)
+	_energy_scale = clampf(1.0 / sqrt(maxf(1.0, float(active_count + _recent_strikes.size()) * 0.40)), 0.16, 1.0)
+	for i: int in range(_shockwaves.size() - 1, -1, -1):
+		var sw: Dictionary = _shockwaves[i]
+		sw.radius += sw.speed * dt
+		sw.alpha -= dt * 1.6
+		if sw.alpha <= 0.0 or sw.radius >= sw.max_radius:
+			_shockwaves.remove_at(i)
+	for i: int in range(_spotlights.size() - 1, -1, -1):
+		var sp: Dictionary = _spotlights[i]
+		sp.life -= dt
+		sp.alpha = (sp.life / sp.max_life) * 0.50 * _energy_scale
+		if sp.life <= 0.0:
+			_spotlights.remove_at(i)
+	for i: int in range(_sparks.size() - 1, -1, -1):
+		var p: Dictionary = _sparks[i]
+		p.life -= dt
+		if p.life <= 0.0:
+			_sparks.remove_at(i)
+			continue
+		p.vel.y += 420.0 * dt
+		p.pos += p.vel * dt
+	for i: int in range(_key_rings.size() - 1, -1, -1):
+		var kr: Dictionary = _key_rings[i]
+		kr.radius += kr.speed * dt
+		kr.alpha -= dt * 2.8
+		if kr.alpha <= 0.0 or kr.radius >= kr.max_radius:
+			_key_rings.remove_at(i)
+	if _show_shader_rect == null or _show_mat == null:
+		return
+	var show_size: Vector2 = Vector2(maxf(1.0, size.x), maxf(1.0, _strike_rail_y))
+	_show_shader_rect.size = show_size
+	if not rhythm_flashes or light_mode == "off" or _strike_rail_y <= 1.0:
+		_show_shader_rect.visible = false
+		return
+	_show_shader_rect.modulate.a = clampf(0.35 * _energy_scale, 0.08, 0.35)
+	match light_mode:
+		"supernova":
+			var is_active: bool = _flash_intensity > 0.005 or not _shockwaves.is_empty()
+			_show_shader_rect.visible = is_active
+			if is_active:
+				if _show_mat.shader != SHOW_SHADERS["supernova"]:
+					_show_mat.shader = SHOW_SHADERS["supernova"]
+				_show_mat.set_shader_parameter("u_resolution", show_size)
+				_show_mat.set_shader_parameter("u_color", _flash_color)
+				_show_mat.set_shader_parameter("u_flash_intensity", _flash_intensity * _energy_scale)
+				_show_mat.set_shader_parameter("u_time", _elapsed_time)
+				var center: Vector2 = Vector2(0.5, 1.0)
+				var rad: float = 0.0
+				if not _shockwaves.is_empty():
+					var sw_last: Dictionary = _shockwaves[-1]
+					center = Vector2(sw_last.origin.x / show_size.x, sw_last.origin.y / show_size.y)
+					rad = sw_last.radius
+				_show_mat.set_shader_parameter("u_center", center)
+				_show_mat.set_shader_parameter("u_radius", rad)
+		"aurora":
+			_show_shader_rect.visible = true
+			if _show_mat.shader != SHOW_SHADERS["aurora"]:
+				_show_mat.shader = SHOW_SHADERS["aurora"]
+			_show_mat.set_shader_parameter("u_resolution", show_size)
+			_show_mat.set_shader_parameter("u_color", _flash_color)
+			_show_mat.set_shader_parameter("u_intensity", clampf(0.35 + _flash_intensity * 0.65, 0.0, 2.0) * _energy_scale)
+			_show_mat.set_shader_parameter("u_time", _elapsed_time * 0.8)
+		"rave":
+			var beam_count: int = mini(6, _spotlights.size())
+			var rave_active: bool = _flash_intensity > 0.005 or beam_count > 0
+			_show_shader_rect.visible = rave_active
+			if rave_active:
+				if _show_mat.shader != SHOW_SHADERS["rave"]:
+					_show_mat.shader = SHOW_SHADERS["rave"]
+				_show_mat.set_shader_parameter("u_resolution", show_size)
+				_show_mat.set_shader_parameter("u_color", _flash_color)
+				_show_mat.set_shader_parameter("u_time", _elapsed_time)
+				_show_mat.set_shader_parameter("u_intensity", _flash_intensity * _energy_scale)
+				var beams: Array[Vector4] = []
+				for bi: int in range(beam_count):
+					var sp_item: Dictionary = _spotlights[bi]
+					beams.append(Vector4(sp_item.origin.x / show_size.x, sp_item.target_x / show_size.x, sp_item.alpha, sp_item.spread))
+				while beams.size() < 6:
+					beams.append(Vector4.ZERO)
+				_show_mat.set_shader_parameter("u_beams", beams)
+				_show_mat.set_shader_parameter("u_num_beams", beam_count)
+		"synthwave":
+			_show_shader_rect.visible = true
+			if _show_mat.shader != SHOW_SHADERS["synthwave"]:
+				_show_mat.shader = SHOW_SHADERS["synthwave"]
+			_show_mat.set_shader_parameter("u_resolution", show_size)
+			_show_mat.set_shader_parameter("u_color", _flash_color)
+			_show_mat.set_shader_parameter("u_time", _elapsed_time)
+			_show_mat.set_shader_parameter("u_intensity", _flash_intensity * _energy_scale)
+			_show_mat.set_shader_parameter("u_eq", _eq_bands)
+		_:
+			_show_shader_rect.visible = false
+
 func _update_cascade(delta: float = 0.0) -> void:
 	var dt: float = clampf(delta, 0.0, 0.05)
 	if _smooth_cascade_clock:
@@ -701,7 +959,8 @@ func _update_cascade(delta: float = 0.0) -> void:
 		var live_note: LiveNote = _live_notes[index]
 		if live_note.released >= 0.0 and LIVE_RISE_SPEED * maxf(0.0, _elapsed_time - live_note.released) > CASCADE_SPAN + 0.15:
 			_live_notes.remove_at(index)
-	_update_overlay_bounds()
+	if _overlay_bounds_dirty:
+		_update_overlay_bounds()
 	var display_t: float = _visual_playback_time if _smooth_cascade_clock else _playback_time
 	var cursor: int = _visual_note_cursor if _smooth_cascade_clock else _note_cursor
 	var has_pills: bool = not _live_notes.is_empty() if _live_cascade_enabled else false
@@ -718,8 +977,9 @@ func _update_cascade(delta: float = 0.0) -> void:
 		if _energy[index] > 0.01:
 			has_glow = true
 			break
+	var has_fx: bool = (not _sparks.is_empty()) or (not _key_rings.is_empty()) or (not _shockwaves.is_empty()) or (_flash_intensity > 0.005)
 	var gliding: bool = _smooth_cascade_clock and absf(_playback_time - _visual_playback_time) > 0.0005
-	var has_content: bool = has_pills or has_glow or gliding
+	var has_content: bool = has_pills or has_glow or has_fx or gliding
 	if visible and (has_content or _overlay_had_content):
 		_request_cascade_redraw()
 	_overlay_had_content = has_content
@@ -728,19 +988,23 @@ func _draw_cascade_pills() -> void:
 	if _pill_layer == null or _strike_rail_y <= 1.0:
 		return
 	var pills: Array[Dictionary] = get_visible_pills()
+	var fx_used: int = 0
+	var shader: Shader = BAR_SHADERS.get(bar_style, null)
 	for pass_black: int in range(2):
 		var want_black: bool = pass_black == 1
 		for pill: Dictionary in pills:
 			if bool(pill["is_black"]) == want_black:
-				_draw_3d_pill(pill)
+				fx_used = _draw_3d_pill(pill, shader, fx_used)
+	for idx: int in range(fx_used, _bar_fx_nodes.size()):
+		_bar_fx_nodes[idx].visible = false
 
-func _draw_3d_pill(pill: Dictionary) -> void:
+func _draw_3d_pill(pill: Dictionary, bar_shader: Shader = null, fx_index: int = 0) -> int:
 	if _pill_layer == null or _strike_rail_y <= 1.0 or camera == null:
-		return
+		return fx_index
 	var midi: int = int(pill["midi"])
 	var index: int = midi - 21
 	if index < 0 or index >= _rest.size():
-		return
+		return fx_index
 	var d0: float = float(pill["dist_near"])
 	var d1: float = minf(float(pill["dist_far"]), CASCADE_SPAN + 0.08)
 	var len_3d: float = maxf(0.004, d1 - d0)
@@ -752,38 +1016,64 @@ func _draw_3d_pill(pill: Dictionary) -> void:
 	var p0: Vector3 = _cascade_point_3d(center_x, d0)
 	var p1: Vector3 = _cascade_point_3d(center_x, d_high)
 	if camera.is_position_behind(p0) or camera.is_position_behind(p1):
-		return
+		return fx_index
 	var r: float = minf(width_3d * 0.46, len_3d * 0.50)
 	var x_left: float = center_x - half_w
 	var x_right: float = center_x + half_w
 	var corner_x: PackedFloat32Array = PackedFloat32Array([x_left + r, x_right - r, x_right - r, x_left + r])
 	var corner_d: PackedFloat32Array = PackedFloat32Array([d_high - r, d_high - r, d0 + r, d0 + r])
 	var points: PackedVector2Array = PackedVector2Array()
+	var min_x: float = INF
+	var max_x: float = -INF
 	var min_y: float = INF
 	var max_y: float = -INF
 	for corner: int in range(4):
 		var cx: float = corner_x[corner]
 		var cd: float = corner_d[corner]
 		for seg: int in range(7):
-			var angle: float = PI + float(corner) * PI * 0.5 + float(seg) * PI / 12.0
-			var pt: Vector2 = _project_3d(_cascade_point_3d(cx + cos(angle) * r, cd - sin(angle) * r))
+			var table_idx: int = corner * 7 + seg
+			var pt: Vector2 = _project_3d(_cascade_point_3d(cx + _corner_cos[table_idx] * r, cd - _corner_sin[table_idx] * r))
+			min_x = minf(min_x, pt.x)
+			max_x = maxf(max_x, pt.x)
 			min_y = minf(min_y, pt.y)
 			max_y = maxf(max_y, pt.y)
 			if points.is_empty() or points[points.size() - 1].distance_squared_to(pt) > 0.01:
 				points.append(pt)
 	if points.size() < 3 or max_y < -4.0 or min_y > _strike_rail_y + 4.0:
-		return
+		return fx_index
 	var base_col: Color = pill["color"]
 	if is_black:
 		base_col = base_col.darkened(0.10)
 	var fill_col: Color = Color(base_col.r, base_col.g, base_col.b, 0.94)
-	_pill_layer.draw_colored_polygon(points, fill_col)
-	var outline_pts: PackedVector2Array = points.duplicate()
-	outline_pts.append(points[0])
-	_pill_layer.draw_polyline(outline_pts, Color(1.0, 1.0, 1.0, 0.72), 1.35, true)
+	var next_fx_index: int = fx_index
+	if bar_shader != null and _bar_fx_container != null:
+		if next_fx_index >= _bar_fx_nodes.size():
+			_alloc_bar_fx_node()
+		var fx_node: ColorRect = _bar_fx_nodes[next_fx_index]
+		var fx_mat: ShaderMaterial = _bar_fx_materials[next_fx_index]
+		if fx_mat.shader != bar_shader:
+			fx_mat.shader = bar_shader
+		var fx_size: Vector2 = Vector2(maxf(2.0, max_x - min_x), maxf(2.0, max_y - min_y))
+		fx_node.position = Vector2(min_x, min_y)
+		fx_node.size = fx_size
+		fx_node.z_index = 1 if is_black else 0
+		fx_node.visible = true
+		fx_mat.set_shader_parameter("u_color", base_col)
+		fx_mat.set_shader_parameter("u_size", fx_size)
+		fx_mat.set_shader_parameter("u_time", _elapsed_time)
+		fx_mat.set_shader_parameter("u_born", d0)
+		fx_mat.set_shader_parameter("u_held", bool(pill["held"]))
+		if bar_style == "harmonic":
+			fx_mat.set_shader_parameter("u_pitch", clampf(float(midi - 21) / 88.0, 0.0, 1.0))
+		next_fx_index += 1
+	else:
+		_pill_layer.draw_colored_polygon(points, fill_col)
+		var outline_pts: PackedVector2Array = points.duplicate()
+		outline_pts.append(points[0])
+		_pill_layer.draw_polyline(outline_pts, Color(1.0, 1.0, 1.0, 0.72), 1.35, true)
 	var label: String = str(pill["label"])
 	if label.is_empty():
-		return
+		return next_fx_index
 	var bottom_p: Vector2 = _project_3d(p0)
 	var top_p: Vector2 = _project_3d(p1)
 	var vis_d1: float = d_high
@@ -799,17 +1089,28 @@ func _draw_3d_pill(pill: Dictionary) -> void:
 	var proj_w: float = maxf(0.0, right_2d.x - left_2d.x)
 	var proj_h: float = maxf(0.0, minf(bottom_p.y, _strike_rail_y) - maxf(top_p.y, 0.0))
 	var font: Font = _pill_font if _pill_font != null else ThemeDB.fallback_font
-	var font_size: int = clampi(int(proj_w * 0.56), 5, 16)
+	var cache_key: String = "%s_%d" % [label, int(proj_w)]
+	var font_size: int = 0
+	if _label_font_size_cache.has(cache_key):
+		font_size = int(_label_font_size_cache[cache_key])
+	else:
+		font_size = clampi(int(proj_w * 0.56), 5, 16)
+		var max_w_calc: float = maxf(0.0, proj_w - 2.0)
+		var calc_size: Vector2 = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size)
+		while font_size > 5 and calc_size.x > max_w_calc:
+			font_size -= 1
+			calc_size = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size)
+		_label_font_size_cache[cache_key] = font_size
+	while font_size > 5 and float(font_size) + 2.0 > proj_h:
+		font_size -= 1
 	var label_size: Vector2 = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size)
 	var max_w: float = maxf(0.0, proj_w - 2.0)
-	while font_size > 5 and (label_size.x > max_w or float(font_size) + 2.0 > proj_h):
-		font_size -= 1
-		label_size = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size)
 	if label_size.x <= max_w and proj_h >= float(font_size) + 2.0:
 		var lum: float = fill_col.r * 0.2126 + fill_col.g * 0.7152 + fill_col.b * 0.0722
 		var text_col: Color = Color("#141c2a") if lum > 0.74 else Color.WHITE
 		var baseline_y: float = center_2d.y + (font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5
 		_pill_layer.draw_string(font, Vector2(center_2d.x - label_size.x * 0.5, baseline_y), label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, text_col)
+	return next_fx_index
 
 func _draw_cascade_flares() -> void:
 	if _flare_layer == null or _gaussian_tex == null or _strike_rail_y <= 1.0 or _rest.size() < 88:
@@ -834,6 +1135,15 @@ func _draw_cascade_flares() -> void:
 		_flare_layer.draw_line(Vector2(x_left, line_y), Vector2(x_right, line_y), Color(line_tint.r, line_tint.g, line_tint.b, a), float(spread) * 2.0, true)
 	var core_line_col: Color = Color(line_tint.r * 1.12, line_tint.g * 1.12, line_tint.b * 1.12, 0.65) if active_count > 0 else Color(1.2, 1.25, 1.35, 0.45)
 	_flare_layer.draw_line(Vector2(x_left, line_y), Vector2(x_right, line_y), core_line_col, 1.2, true)
+	for kr: Dictionary in _key_rings:
+		if kr.alpha > 0.01:
+			_flare_layer.draw_arc(kr.origin, kr.radius, PI, TAU, 24, Color(kr.color.r, kr.color.g, kr.color.b, kr.alpha * 0.65), 2.2, true)
+	for p: Dictionary in _sparks:
+		var p_alpha: float = clampf(float(p.life) / maxf(0.01, float(p.max_life)), 0.0, 1.0)
+		var p_col: Color = Color(p.color.r, p.color.g, p.color.b, p_alpha * 0.90)
+		var tail: Vector2 = p.pos - p.vel * 0.025
+		_flare_layer.draw_line(tail, p.pos, p_col, float(p.size) * 0.65, true)
+		_flare_layer.draw_circle(p.pos, float(p.size) * 0.55, Color(1.0, 1.0, 1.0, p_alpha * 0.85))
 	if active_count == 0:
 		return
 	var density_scale: float = clampf(1.0 / sqrt(maxf(1.0, float(active_count) * 0.40)), 0.28, 1.0)
