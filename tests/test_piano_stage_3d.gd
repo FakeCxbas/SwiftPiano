@@ -345,7 +345,7 @@ func _run() -> void:
 	stage.release_all()
 	stage._process(0.016)
 	check(imp_chain.release_rebound > 0.5, "Releasing note triggers upward release_rebound")
-	check(stage.stage_viewport.msaa_3d == SubViewport.MSAA_2X, "SubViewport MSAA 2X active for crisp silhouettes at 120 FPS")
+	check(stage.stage_viewport.msaa_3d == SubViewport.MSAA_4X, "SubViewport MSAA 4X active for clean finger silhouettes")
 	for _f in range(25):
 		stage._process(0.016)
 

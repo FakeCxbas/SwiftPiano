@@ -139,7 +139,7 @@ func _ready() -> void:
 	stage_viewport.name = "StageViewport"
 	stage_viewport.own_world_3d = true
 	stage_viewport.transparent_bg = true
-	stage_viewport.msaa_3d = SubViewport.MSAA_2X
+	stage_viewport.msaa_3d = SubViewport.MSAA_4X
 	stage_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(stage_viewport)
 	world_root = Node3D.new()
@@ -167,9 +167,11 @@ func _ready() -> void:
 	light.light_energy = 0.72
 	light.shadow_enabled = true
 	light.shadow_opacity = 0.70
-	light.shadow_bias = 0.0004
-	light.shadow_normal_bias = 0.25
-	light.directional_shadow_max_distance = 2.4
+	light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	light.directional_shadow_max_distance = 1.8
+	light.shadow_bias = 0.004
+	light.shadow_normal_bias = 1.2
+	light.shadow_blur = 2.0
 	world_root.add_child(light)
 	var rim: DirectionalLight3D = DirectionalLight3D.new()
 	rim.name = "HandRimLight"
