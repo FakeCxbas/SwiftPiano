@@ -81,7 +81,7 @@ const INSTRUMENTS = {
 		"icon": "👑",
 		"dir": "res://assets/instruments/steinway_grand/",
 		"release": 0.10,
-		"gain": 1.05,
+		"gain": 0.88,
 		"norm_gain": 9.5,
 		"desc": "Concierto Modelo D",
 		"reverb_wet": 0.02,
@@ -93,7 +93,7 @@ const INSTRUMENTS = {
 		"icon": "🌟",
 		"dir": "res://assets/instruments/bright_piano/",
 		"release": 0.10,
-		"gain": 0.98,
+		"gain": 0.84,
 		"norm_gain": 7.5,
 		"desc": "Acústico Pop & Studio",
 		"reverb_wet": 0.02,
@@ -105,7 +105,7 @@ const INSTRUMENTS = {
 		"icon": "🍺",
 		"dir": "res://assets/instruments/honkytonk_piano/",
 		"release": 0.10,
-		"gain": 0.95,
+		"gain": 0.82,
 		"norm_gain": 6.8,
 		"desc": "Saloon & Ragtime Clásico",
 		"reverb_wet": 0.015,
@@ -309,23 +309,23 @@ func _apply_instrument_reverb(id: String) -> void:
 			reverb_effect.hipass = 0.35
 			reverb_effect.dry = 1.0
 		"hall":
-			# Spacious, warm concert hall acoustics with high-passed reverb tail for 7.1 surround
-			reverb_effect.wet = 0.12
-			reverb_effect.room_size = 0.62
-			reverb_effect.damping = 0.62
-			reverb_effect.predelay_msec = 18.0
-			reverb_effect.spread = 0.45
-			reverb_effect.hipass = 0.52
-			reverb_effect.dry = 0.90
-		"cathedral":
-			# Deep cathedral tail with Abbey-Road-style low-cut so bass stays tight and never bloats 7.1 LFE
-			reverb_effect.wet = 0.17
-			reverb_effect.room_size = 0.78
-			reverb_effect.damping = 0.55
-			reverb_effect.predelay_msec = 24.0
+			# Clearly audible, warm concert hall acoustics without bass mud or 7.1 overload
+			reverb_effect.wet = 0.22
+			reverb_effect.room_size = 0.72
+			reverb_effect.damping = 0.50
+			reverb_effect.predelay_msec = 20.0
 			reverb_effect.spread = 0.48
-			reverb_effect.hipass = 0.62
+			reverb_effect.hipass = 0.38
 			reverb_effect.dry = 0.86
+		"cathedral":
+			# Deep, unmistakable cathedral tail with 7.1-safe stereo spread and clean low-cut
+			reverb_effect.wet = 0.32
+			reverb_effect.room_size = 0.88
+			reverb_effect.damping = 0.40
+			reverb_effect.predelay_msec = 32.0
+			reverb_effect.spread = 0.45
+			reverb_effect.hipass = 0.44
+			reverb_effect.dry = 0.80
 
 func set_reverb_preset(preset: String) -> void:
 	current_reverb_preset = preset
